@@ -177,6 +177,10 @@ impl PromptBuilder<'_> {
                     let _ = writeln!(text, "  Save it by running `{lanes} {} \"<value>\"` (pipe multi-line values to `{lanes} {} -`).", artifact.name, artifact.name);
                 }
             }
+            if !def.statuses.is_empty() {
+                let status = format!("{} artifact status --ticket {} {}", lanes_command(self.lanes_exe, self.home), self.ticket.id, artifact.name);
+                let _ = writeln!(text, "  Then set its one-word status, one of {}: `{status} <STATUS>`. Update it if the outcome changes.", def.statuses.join(", "));
+            }
         }
         text.push_str("The user decides when the ticket moves on; tell them when the outputs are ready.\n");
         Ok(text)
@@ -199,6 +203,7 @@ description = "a long spec"
 [artifacts.branch]
 type = "text"
 description = "branch name"
+statuses = ["MERGED", "OPEN", "NO PR"]
 [artifacts.notes]
 type = "file"
 description = "review notes"
@@ -236,6 +241,9 @@ consumes = ["plan", "spec", "branch", "notes?", "mockup?"]
         assert!(prompt.contains("artifacts/plan.md"));
         assert!(prompt.contains("C:/bin/lanes.exe --home"));
         assert!(prompt.contains("artifact set --ticket T-9 branch"));
+        assert!(prompt.contains("one of MERGED, OPEN, NO PR: `C:/bin/lanes.exe"));
+        assert!(prompt.contains("artifact status --ticket T-9 branch <STATUS>`"));
+        assert_eq!(prompt.matches("artifact status").count(), 1, "only artifacts with statuses get the instruction");
     }
 
     #[test]

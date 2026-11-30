@@ -94,7 +94,7 @@ impl LanesApp {
             Ok(panel) => self.render_artifact_groups(ticket, &panel, cx).into_any_element(),
             Err(err) => div().text_sm().text_color(theme.danger).child(format!("{err:#}")).into_any_element(),
         };
-        v_flex().id("artifacts-tab").flex_1().min_h_0().p_3().gap_3().overflow_y_scroll().child(body)
+        v_flex().id("artifacts-tab").flex_1().min_h_0().p_3().gap_3().overflow_y_scroll().track_scroll(&self.artifacts_scroll).child(body)
     }
 
     fn render_artifact_groups(&self, ticket: &Ticket, panel: &ArtifactPanel, cx: &mut Context<Self>) -> impl IntoElement {
@@ -141,7 +141,8 @@ impl LanesApp {
         let editing = self.artifact_edit.as_ref().filter(|e| e.ticket_id == ticket.id && e.name == entry.name);
         let theme = cx.theme().clone();
         let highlight = role == Role::Output && entry.is_missing_required();
-        let collapsed = editing.is_none() && self.ui_prefs.is_artifact_collapsed(&entry.name);
+        let focused = self.focused_artifact.as_ref().is_some_and(|(id, name)| *id == ticket.id && *name == entry.name);
+        let collapsed = editing.is_none() && !focused && self.ui_prefs.is_artifact_collapsed(&entry.name);
         let content = match (editing, &entry.content, entry.kind) {
             (Some(edit), _, _) => self.render_artifact_editor(edit, cx).into_any_element(),
             (None, None, _) => div().text_xs().text_color(theme.muted_foreground).child("Not produced yet.").into_any_element(),
@@ -150,12 +151,14 @@ impl LanesApp {
             (None, Some(text), ArtifactType::Html) => render_html_summary(text, &theme),
         };
         v_flex()
+            .id(SharedString::from(format!("artifact-card-{}", entry.name)))
             .gap_1()
             .p_2()
             .rounded_md()
             .border_1()
             .border_color(if highlight { theme.warning } else { theme.border })
             .when(highlight, |this| this.bg(theme.warning.opacity(0.12)))
+            .when(focused, |this| this.border_2().border_color(theme.ring).anchor_scroll(Some(self.artifact_anchor.clone())))
             .child(self.render_artifact_card_header(ticket, entry, role, editing.is_some(), collapsed, cx))
             .when(!collapsed && !entry.description.is_empty(), |this| this.child(div().text_xs().text_color(theme.muted_foreground).child(entry.description.clone())))
             .when(!collapsed, |this| this.child(content))

@@ -182,6 +182,9 @@ pub struct ArtifactDef {
     /// File and HTML artifacts: name inside the ticket's artifacts folder (default "<name>.md", or "<name>.html").
     #[serde(default, rename = "path")]
     pub file_name: Option<String>,
+    /// One-word statuses the producing stage picks from, e.g. ["PASSED", "FAILED"]; shown in the ticket's Status summary.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub statuses: Vec<String>,
 }
 
 impl ArtifactDef {
@@ -409,6 +412,7 @@ impl BoardConfig {
         let mut problems = Vec::new();
         self.check_columns(&mut problems);
         self.check_artifact_refs(&mut problems);
+        self.check_artifact_statuses(&mut problems);
         if problems.is_empty() {
             return Ok(());
         }
@@ -425,6 +429,19 @@ impl BoardConfig {
                 problems.push("a column has an empty id".into());
             } else if !seen.insert(column.id.as_str()) {
                 problems.push(format!("duplicate column id '{}'", column.id));
+            }
+        }
+    }
+
+    fn check_artifact_statuses(&self, problems: &mut Vec<String>) {
+        for (name, def) in &self.artifacts {
+            let mut seen = HashSet::new();
+            for word in &def.statuses {
+                if word.trim().is_empty() {
+                    problems.push(format!("artifact '{name}' has an empty status"));
+                } else if !seen.insert(word.trim().to_ascii_uppercase()) {
+                    problems.push(format!("artifact '{name}' lists status '{word}' twice"));
+                }
             }
         }
     }

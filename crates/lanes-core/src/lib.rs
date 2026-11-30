@@ -1,5 +1,6 @@
 pub mod actions;
 pub mod agent;
+pub mod artifact_status;
 pub mod artifact_view;
 pub mod artifacts;
 pub mod assistant;

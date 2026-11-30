@@ -12,7 +12,8 @@
   column requires. Only use --force when the user agrees. Moving never starts a session; the user opens
   the ticket in Lanes and clicks Start session. Moves land at the bottom of the column; `--before` places the
   ticket just before another one, and with the ticket's own column it just reorders.
-- `{{ lanes }} artifact get --ticket <id> <name>` / `artifact set --ticket <id> <name> "<value>"`
+- `{{ lanes }} artifact get --ticket <id> <name>` / `artifact set --ticket <id> <name> "<value>"` /
+  `artifact status --ticket <id> <name> [WORD]` (sets or prints its one-word status, from the artifact's `statuses`)
 - `{{ lanes }} config check` validates board.toml and the prompt files it references.
 - `{{ lanes }} spend [--ticket <id>]` shows token spend per ticket and stage, and compares the `[spend]` A/B arms.
 - `{{ lanes }} config docs` prints the full configuration reference; `{{ lanes }} config schema` prints the JSON Schema
@@ -41,7 +42,7 @@ GitHub MCP server), use them to read work items.
   buttons (`label`, `command`, optional `cwd`).
 - `start` (in `[defaults]` or per column): `"wait"` (default) gives a new session the ticket brief as context and
   waits for the user's first message; `"prompt"` sends the brief as the first message so the agent starts at once.
-- `[artifacts.<name>]` has `type = "file"`, `"text"` or `"html"`, a `description`, and optional `inline = true` (markdown files only). HTML artifacts are self-contained pages the user opens in their browser.
+- `[artifacts.<name>]` has `type = "file"`, `"text"` or `"html"`, a `description`, optional `inline = true` (markdown files only), and optional `statuses = ["PASSED", "FAILED"]`: the one-word outcomes its stage picks from, shown in the ticket's Status summary. HTML artifacts are self-contained pages the user opens in their browser.
 - `[defaults]` holds board-wide settings, e.g. `model`, `effort`, `start`, `terminal` (`"embedded"` or `"external"`),
   `pr_provider` (`"github"` or `"none"`, where PR status on cards comes from); `[[actions]]` are buttons on every ticket.
 - Agents: `[defaults] agent` (`"claude"` or `"opencode"`) runs new sessions; `[defaults] agents = ["opencode"]` lists others a

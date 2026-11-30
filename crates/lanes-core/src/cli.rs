@@ -80,6 +80,13 @@ pub enum ArtifactAction {
         #[arg(long)]
         ticket: Option<String>,
     },
+    /// Set an artifact's one-word status (one of its `statuses`), or print it when no word is given.
+    Status {
+        name: String,
+        word: Option<String>,
+        #[arg(long)]
+        ticket: Option<String>,
+    },
 }
 
 impl Cli {
@@ -186,6 +193,18 @@ fn artifact(home: &LanesHome, action: &ArtifactAction) -> Result<()> {
             match ArtifactStore::new(home, &config, &ticket).read(name)? {
                 Some(content) => println!("{content}"),
                 None => bail!("artifact '{name}' has not been produced for ticket {ticket}"),
+            }
+        }
+        ArtifactAction::Status { name, word, ticket } => {
+            let ticket = resolve_ticket(ticket.as_deref())?;
+            let store = crate::artifact_status::StatusStore::new(home, &config, &ticket);
+            match word {
+                Some(word) => {
+                    let column = std::env::var(COLUMN_ENV).ok();
+                    let word = store.set(name, word, column.as_deref())?;
+                    println!("set {name} status to {word} for ticket {ticket}");
+                }
+                None => println!("{}", store.get(name)?.map_or_else(|| "not set".to_string(), |s| s.word)),
             }
         }
     }

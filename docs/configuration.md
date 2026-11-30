@@ -55,6 +55,7 @@ description = "Implementation plan: goal, approach, files to change, risks, and 
 [artifacts.branch]
 type = "text"
 description = "One line per repository, exactly in this format: `<absolute repo path> | <branch> | <PR URL or \"no PR\">`. No other text."
+statuses = ["MERGED", "OPEN", "COMMENTS", "NO PR"]   # optional: one-word statuses the producing stage picks from
 
 [artifacts.mockup]
 type = "html"
@@ -68,10 +69,13 @@ The `description` is shown to both sides: the producing stage is told what to wr
 - **HTML artifacts** live at `tickets/<ID>/artifacts/<path>` like file artifacts. The producing session is asked for a single self-contained page (inline CSS and scripts), and later stages are given its path, never its content (`inline` is ignored). Use them for mockups, reports and anything better viewed than read.
 - **Optional inputs:** in `consumes`, a trailing `?` (e.g. `"review_notes?"`) marks the input as optional. Missing optional inputs are simply left out of the prompt.
 - **Missing outputs:** moving a ticket forward when any non-optional `produces` artifact is missing asks for confirmation. It never blocks.
+- **Statuses:** `statuses` lists the one-word outcomes an artifact can have, e.g. `["PASSED", "FAILED"]` for a QA result or `["OKAY", "NOT OKAY"]` for a peer review. The producing stage is told to pick one with `lanes artifact status --ticket <ID> <name> <STATUS>` (any case; anything not in the list is rejected) and to update it if the outcome changes. Statuses are kept in `tickets/<ID>/status.toml`.
 
 ### In the app
 
-The ticket panel shows a one-line summary (e.g. "Inputs 2/3 · Outputs 0/1") and flags missing required inputs and outputs. The **Artifacts** tab shows them in full, grouped into **Inputs** (consumed by the current column), **Outputs** (produced by it; missing required ones are highlighted) and a collapsed **Other**.
+The ticket panel shows a one-line summary (e.g. "Inputs 2/3 · Outputs 0/1") and flags missing required inputs and outputs.
+
+**Status on cards.** Each board card has **▸ Status 2/4**, which opens a list of the ticket's artifacts that have `statuses`, in column order, with the word its stage set (e.g. "QA PASSED", "Dev MERGED") or "not set". A row is named after its stage, or "stage · artifact" when a stage has more than one status. Common words are coloured: DONE, PASSED, MERGED, OKAY and APPROVED green; FAILED, NOT OKAY, BLOCKED and CHANGES red; anything else blue. Clicking a row opens the ticket on its **Artifacts** tab with that artifact expanded, outlined and scrolled into view. Every card starts closed, and Lanes remembers which ones you leave open (in `ui.toml`). The **Artifacts** tab shows them in full, grouped into **Inputs** (consumed by the current column), **Outputs** (produced by it; missing required ones are highlighted) and a collapsed **Other**.
 
 - **Provenance:** each artifact shows who last wrote it and when, e.g. "written by Dev · 5m ago". `lanes artifact set` records the stage it ran in, and a session's own edits to a file artifact are recorded through its hooks. A file changed outside any session shows "updated … ago".
 - **Text artifacts** are shown in full, with **Edit** and **Clear**. **File artifacts** are rendered as markdown, with **Open** (the default program for the file type). **HTML artifacts** show their size, with **Open** (the program your OS opens `.html` files with, normally your default browser) and **Open folder**.

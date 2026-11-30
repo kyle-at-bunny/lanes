@@ -307,9 +307,11 @@ fn show_ticket(board: &Board, ticket: &Ticket) -> String {
         }
     }
     let store = board.artifacts(&ticket.id);
+    let statuses = crate::artifact_status::StatusStore::new(&board.home, &board.config, &ticket.id);
     for name in board.config.artifacts.keys() {
-        let status = if store.read(name).ok().flatten().is_some() { "present" } else { "missing" };
-        let _ = writeln!(out, "artifact {name}: {status}");
+        let presence = if store.read(name).ok().flatten().is_some() { "present" } else { "missing" };
+        let status = statuses.get(name).ok().flatten().map(|s| format!(", status {}", s.word)).unwrap_or_default();
+        let _ = writeln!(out, "artifact {name}: {presence}{status}");
     }
     out
 }

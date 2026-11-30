@@ -41,6 +41,7 @@ lanes spend [--ticket <ID>]                   Token spend per ticket and stage, 
 lanes artifact set [--ticket <ID>] <name> "<value>"   Save a text or file artifact
 lanes artifact set [--ticket <ID>] <name> -           Read the value from stdin
 lanes artifact get [--ticket <ID>] <name>             Print an artifact
+lanes artifact status [--ticket <ID>] <name> [WORD]   Set an artifact's one-word status (one of its `statuses`), or print it
 ```
 
 `--ticket` defaults to `$LANES_TICKET`, which Lanes sets in every session's environment.

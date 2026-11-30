@@ -16,6 +16,9 @@ pub struct UiPrefs {
     /// Artifact names whose cards are collapsed in the Artifacts tab, on every ticket.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub collapsed_artifacts: BTreeSet<String>,
+    /// Tickets whose Status list is open on their board card; every card starts closed.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub open_status_cards: BTreeSet<String>,
 }
 
 impl UiPrefs {
@@ -29,6 +32,16 @@ impl UiPrefs {
 
     pub fn is_artifact_collapsed(&self, name: &str) -> bool {
         self.collapsed_artifacts.contains(name)
+    }
+
+    pub fn is_status_card_open(&self, ticket_id: &str) -> bool {
+        self.open_status_cards.contains(ticket_id)
+    }
+
+    pub fn toggle_status_card(&mut self, ticket_id: &str) {
+        if !self.open_status_cards.remove(ticket_id) {
+            self.open_status_cards.insert(ticket_id.to_string());
+        }
     }
 
     pub fn toggle_artifact_collapsed(&mut self, name: &str) {

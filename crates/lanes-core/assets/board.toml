@@ -35,19 +35,23 @@ cleanup_on_done = false      # offer "Finish & clean up" automatically when a ca
 type = "file"
 inline = true
 description = "Implementation plan: goal, approach, files to change, risks, and how to verify."
+statuses = ["DONE", "NOT DONE"]   # one-word outcomes the stage picks from; shown in the ticket's Status summary
 
 [artifacts.branch]
 type = "text"
 description = "One line per repository, exactly in this format: `<absolute repo path> | <branch> | <PR URL or \"no PR\">`, e.g. `C:\\repos\\app | feat/login | https://github.com/org/app/pull/12`. No other text."
+statuses = ["MERGED", "OPEN", "COMMENTS", "NO PR"]
 
 [artifacts.review_notes]
 type = "file"
 inline = true
 description = "Review findings the dev stage must address, most important first."
+statuses = ["OKAY", "NOT OKAY"]
 
 [artifacts.qa_result]
 type = "text"
 description = "PASS or FAIL, followed by a short summary of what was tested and anything that failed."
+statuses = ["PASSED", "FAILED"]
 
 [[columns]]
 id = "backlog"

@@ -38,6 +38,7 @@ mod pr_status;
 mod sessions_view;
 mod spend;
 mod split;
+mod status_summary;
 
 use crate::palette::TerminalThemeChoice;
 use crate::pty::{GridSize, PtySession};
@@ -169,6 +170,13 @@ pub struct LanesApp {
     description_edit: Option<description::DescriptionEdit>,
     show_other_artifacts: bool,
     prs: pr_status::PrTracker,
+    /// Each ticket's artifact statuses, for the card Status lists; refreshed with the tickets.
+    statuses: HashMap<String, Vec<lanes_core::artifact_status::StatusLine>>,
+    artifacts_scroll: ScrollHandle,
+    /// Scrolls the Artifacts tab to the focused artifact.
+    artifact_anchor: ScrollAnchor,
+    /// The artifact a card's Status row opened, highlighted in the Artifacts tab: (ticket id, artifact).
+    focused_artifact: Option<(String, String)>,
     spend: spend::SpendTracker,
     _split_resized: Subscription,
     _appearance: Subscription,
@@ -178,6 +186,7 @@ impl LanesApp {
     pub fn new(board: Board, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let (split, split_resized) = Self::create_split(cx);
         let ui_prefs = lanes_core::ui_prefs::UiPrefs::load(&board.home);
+        let artifacts_scroll = ScrollHandle::new();
         let appearance = cx.observe_window_appearance(window, |app: &mut Self, window, cx| {
             if app.board.config.defaults.theme == ThemeSetting::System {
                 app.apply_theme(window, cx);
@@ -214,6 +223,10 @@ impl LanesApp {
             description_edit: None,
             show_other_artifacts: false,
             prs: Default::default(),
+            statuses: HashMap::new(),
+            artifacts_scroll: artifacts_scroll.clone(),
+            artifact_anchor: ScrollAnchor::for_handle(artifacts_scroll),
+            focused_artifact: None,
             spend: Default::default(),
             _split_resized: split_resized,
             _appearance: appearance,
@@ -239,6 +252,7 @@ impl LanesApp {
 
     fn show_tab(&mut self, ticket_id: &str, tab: DetailTab, cx: &mut Context<Self>) {
         self.detail_tab = tab;
+        self.focused_artifact = None;
         let stale = self.transcript.as_ref().is_none_or(|t| t.ticket_id != ticket_id);
         if tab == DetailTab::Transcript && stale {
             let column = self.ticket(ticket_id).map(|t| t.column.clone()).unwrap_or_default();
@@ -352,6 +366,7 @@ impl LanesApp {
         match self.board.tickets.scan() {
             Ok(scan) => {
                 self.tickets = scan.tickets;
+                self.reload_statuses();
                 self.report_unreadable_tickets(scan.unreadable, window, cx);
             }
             Err(err) => self.notify_error(&err, window, cx),
@@ -818,6 +833,7 @@ impl LanesApp {
             .and_then(|r| self.board.states.status(&r.id))
             .and_then(|s| s.context_used_pct);
         let outputs = self.output_summary(ticket);
+        let status = self.render_card_status(ticket, cx);
         let nudge = self.nudge_label(ticket, cx);
         let prs = self.pr_badge(&ticket.id, cx);
         let dragged = DraggedTicket { id: ticket.id.clone(), title: format!("{} {}", ticket.id, ticket.title) };
@@ -846,6 +862,7 @@ impl LanesApp {
             .child(h_flex().justify_between().child(card_id_label(ticket, cx)).child(h_flex().gap_1().children(self.card_tags(ticket)).child(session_tag(&session, cx))))
             .child(div().text_sm().child(ticket.title.clone()))
             .when_some(prs, |this, badge| this.child(badge))
+            .when_some(status, |this, status| this.child(status))
             .child(
                 h_flex()
                     .gap_2()
