@@ -47,7 +47,7 @@ GitHub MCP server), use them to read work items.
 - `[defaults]` holds board-wide settings, e.g. `model`, `effort`, `start`, `terminal` (`"embedded"` or `"external"`),
   `pr_provider` (`"github"` or `"none"`, where PR status on cards comes from); `[[actions]]` are buttons on every ticket.
 - Agents: `[defaults] agent` (`"claude"` or `"opencode"`) runs new sessions; `[defaults] agents = ["opencode"]` lists others a
-  ticket may switch to before its first session (`ticket create/edit --agent`, or the Agent row in the ticket panel). Each
+  ticket may switch to before its first session (`ticket create/edit --agent`, or the Agent choice in the ticket's Details & options dialog). Each
   agent's executable is set once for the board in `[agents.<name>] path = "..."`; without it Lanes looks for the program on
   PATH, and on Windows OpenCode installed with npm needs the path. Existing sessions always resume with the agent that
   created them. `config check` warns about settings an agent ignores and agents it can't find.

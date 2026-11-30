@@ -99,7 +99,7 @@ agent = "claude"        # the board's default
 agents = ["opencode"]   # tickets can also pick these
 ```
 
-Until a ticket's first session starts, in whatever column, its panel shows an **Agent** choice, and `lanes ticket create/edit --agent <name>` does the same. Every stage of that ticket then uses the chosen agent. After the first session the choice is fixed, so one ticket's sessions never mix agents. A card whose agent isn't the board default shows the agent's name. If you later remove an agent from `agents`, tickets that picked it go back to the default for new sessions. `lanes config check` checks every listed agent.
+Until a ticket's first session starts, in whatever column, its **Details & options** dialog (in the ticket panel header) shows an **Agent** choice, and `lanes ticket create/edit --agent <name>` does the same. Every stage of that ticket then uses the chosen agent. After the first session the choice is fixed, so one ticket's sessions never mix agents. A card whose agent isn't the board default shows the agent's name. If you later remove an agent from `agents`, tickets that picked it go back to the default for new sessions. `lanes config check` checks every listed agent.
 
 | Agent | `agent` | Live status (working / needs input) | Context and plan usage | Transcript tab |
 | --- | --- | --- | --- | --- |
@@ -174,7 +174,7 @@ When a ticket's session for a stage is first created, Lanes picks its folder fro
 All three are templates, using `ticket.id`, `ticket.title`, `ticket.link_key`, `ticket.link_url`, `column.id` and `column.title`, and `~` is expanded. The folder must exist when the session starts.
 
 Set ticket folders in three places:
-- the ticket panel ("New sessions start in … **Change**", then **All stages** or **<Stage> only**);
+- the ticket's **Details & options** dialog ("New sessions start in … **Change**", then **All stages** or **<Stage> only**);
 - the **New ticket** form;
 - the CLI: `lanes ticket edit <ID> --cwd <folder> --column-cwd qa=<folder>`.
 
@@ -226,7 +226,7 @@ Implement the agreed plan on a dedicated branch. If review notes are present, ad
 
 ## Actions and cleanup commands
 
-Actions are buttons on the ticket panel. They run through the system shell (`cmd.exe` on Windows, `sh` elsewhere), without a window, in the ticket's session folder for its current column. A notification shows the result and the last lines of output.
+Actions are buttons in the ticket's **Details & options** dialog (opened from the ticket panel header). They run through the system shell (`cmd.exe` on Windows, `sh` elsewhere), without a window, in the ticket's session folder for its current column. A notification shows the result and the last lines of output.
 
 ```toml
 # Shown on every ticket
@@ -273,18 +273,18 @@ What a lean ticket gets:
 - **A nudge.** Past `nudge_at` tokens of context, the card shows the size and "hand off".
 - **Hand off to a fresh session.** In the ticket panel, **Hand off to a fresh session** asks the running session to write a summary to `tickets/<id>/sessions/<column>.summary.md`. Once it exists, **Start fresh from summary** ends that session and starts a new one for the same stage. The new session's brief includes the summary. The old session is kept on the ticket, so its spend still counts.
 
-**One ticket at a time.** You don't need `mode` to try lean. Before a ticket's first session, its panel has a **Lean** Off / On choice, and `lanes ticket create/edit --lean` does the same. A ticket set this way is lean whatever `mode` says, shows a "lean" tag on its card, and stays out of the A/B comparison. Like the agent, the choice is fixed once the first session starts.
+**One ticket at a time.** You don't need `mode` to try lean. Before a ticket's first session, its **Details & options** dialog has a **Lean** Off / On choice, and `lanes ticket create/edit --lean` does the same. A ticket set this way is lean whatever `mode` says, shows a "lean" tag on its card, and stays out of the A/B comparison. Like the agent, the choice is fixed once the first session starts.
 
 #### What each agent gets
 
-Lean is the same request for every agent, and each adapter does what its CLI allows. The panel shows the list next to the **Lean** choice.
+Lean is the same request for every agent, and each adapter does what its CLI allows. The **Details & options** dialog shows the list next to the **Lean** choice.
 
 | Agent | Context limit | Brief after compaction | Nudge | Hand-off to a fresh session |
 | --- | --- | --- | --- | --- |
 | Claude Code | yes | yes | yes | yes |
 | OpenCode | no | no | no | yes |
 
-**Measuring it.** `lanes spend` reads Claude Code's transcripts for every session each ticket has had. It prints spend per ticket and stage, and a comparison of the two arms using the mean spend of finished tickets. A ticket is finished once it's in a done column or archived. The ticket panel shows the same figures for the selected ticket. Spend is counted in input-token equivalents at API price ratios: a cache read counts 0.1, a cache write 1.25 (5-minute cache) or 2 (1-hour cache), output 5. How a subscription plan weighs these isn't documented, so treat the figures as relative.
+**Measuring it.** `lanes spend` reads Claude Code's transcripts for every session each ticket has had. It prints spend per ticket and stage, and a comparison of the two arms using the mean spend of finished tickets. A ticket is finished once it's in a done column or archived. The ticket's **Details & options** dialog shows the same figures for that ticket. Spend is counted in input-token equivalents at API price ratios: a cache read counts 0.1, a cache write 1.25 (5-minute cache) or 2 (1-hour cache), output 5. How a subscription plan weighs these isn't documented, so treat the figures as relative.
 
 ## Work item links
 

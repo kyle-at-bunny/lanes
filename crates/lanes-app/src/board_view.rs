@@ -32,6 +32,7 @@ mod artifacts;
 mod assistant;
 mod description;
 mod detail_split;
+mod details_dialog;
 mod folders;
 mod lifecycle;
 mod pr_status;
@@ -177,6 +178,8 @@ pub struct LanesApp {
     artifact_anchor: ScrollAnchor,
     /// The artifact a card's Status row opened, highlighted in the Artifacts tab: (ticket id, artifact).
     focused_artifact: Option<(String, String)>,
+    /// The ticket whose Details & options dialog is open.
+    details_ticket: Option<String>,
     spend: spend::SpendTracker,
     _split_resized: Subscription,
     _appearance: Subscription,
@@ -227,6 +230,7 @@ impl LanesApp {
             artifacts_scroll: artifacts_scroll.clone(),
             artifact_anchor: ScrollAnchor::for_handle(artifacts_scroll),
             focused_artifact: None,
+            details_ticket: None,
             spend: Default::default(),
             _split_resized: split_resized,
             _appearance: appearance,
@@ -625,7 +629,9 @@ fn open_path(path: &Path) {
 
 impl Render for LanesApp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let details = self.render_details_dialog(cx);
         v_flex()
+            .relative()
             .size_full()
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
@@ -646,6 +652,7 @@ impl Render for LanesApp {
                         this.child(self.render_split(board, panel, window))
                     }),
             )
+            .when_some(details, |this, dialog| this.child(dialog))
     }
 }
 
@@ -930,6 +937,15 @@ impl LanesApp {
                     })
                     .child({
                         let ticket_id = ticket.id.clone();
+                        Button::new("ticket-details")
+                            .label("Details & options")
+                            .ghost()
+                            .xsmall()
+                            .tooltip("Agent, working folder, actions and spend")
+                            .on_click(cx.listener(move |this, _, _, cx| this.open_details(&ticket_id, cx)))
+                    })
+                    .child({
+                        let ticket_id = ticket.id.clone();
                         Button::new("delete-ticket")
                             .label("Delete")
                             .ghost()
@@ -956,14 +972,9 @@ impl LanesApp {
                 )
             })
             .child(self.render_description(ticket, cx))
-            .when_some(self.render_agent_choice(ticket, cx), |this, row| this.child(row))
-            .when_some(self.render_lean_choice(ticket, cx), |this, row| this.child(row))
             .when_some(self.render_plan_mode_warning(ticket, cx), |this, row| this.child(row))
             .child(self.render_session_actions(ticket, terminal.as_ref(), cx))
             .when_some(self.render_fresh_session_actions(ticket, live, cx), |this, row| this.child(row))
-            .when_some(self.render_spend_row(ticket, cx), |this, row| this.child(row))
-            .when_some(self.render_folder_row(ticket, cx), |this, row| this.child(row))
-            .when_some(self.render_column_actions(ticket, cx), |this, actions| this.child(actions))
             .when_some(self.render_artifact_summary(ticket, cx), |this, summary| this.child(summary))
             .when_some(self.render_pr_links(&ticket.id, cx), |this, prs| this.child(prs));
         v_flex()
