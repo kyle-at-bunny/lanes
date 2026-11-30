@@ -16,16 +16,15 @@ pub fn run(home: &LanesHome, only_ticket: Option<&str>) -> Result<()> {
     Ok(())
 }
 
-/// Active and archived tickets; a ticket counts as finished once archived or in the board's last column.
+/// Active and archived tickets; a ticket counts as finished once archived or in a done column.
 fn collect(board: &Board, only_ticket: Option<&str>) -> Result<Vec<TicketSpend>> {
-    let last_column = board.config.columns.last().map(|c| c.id.clone());
     let active = board.tickets.list()?.into_iter().map(|t| (t, false));
     let archived = board.tickets.list_archived()?.into_iter().map(|t| (t, true));
     let spends = active
         .chain(archived)
         .filter(|(t, _)| only_ticket.is_none_or(|id| t.id.eq_ignore_ascii_case(id)))
         .map(|(ticket, archived)| {
-            let finished = archived || last_column.as_deref() == Some(ticket.column.as_str());
+            let finished = archived || board.config.is_done_column(&ticket.column);
             board.ticket_spend(&ticket, finished)
         })
         .filter(|s| s.total.requests > 0)

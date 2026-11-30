@@ -1,6 +1,6 @@
 use std::fmt::Write as _;
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, bail, ensure};
 use clap::{Args, Subcommand};
 
 use crate::board::Board;
@@ -34,12 +34,15 @@ pub enum TicketAction {
         #[command(flatten)]
         settings: SettingsArgs,
     },
-    /// Move a ticket to another column. Refuses when required outputs are missing unless --force.
+    /// Move a ticket to another column (to the bottom, or before --before). Refuses when required outputs are missing unless --force.
     Move {
         id: String,
         column: String,
         #[arg(long)]
         force: bool,
+        /// Place it just before this ticket in the column; also reorders within the ticket's own column.
+        #[arg(long)]
+        before: Option<String>,
     },
     /// Change a ticket's title, description or working folders.
     Edit {
@@ -156,7 +159,7 @@ pub fn ticket(home: &LanesHome, action: &TicketAction) -> Result<()> {
             board.tickets.save(&ticket)?;
             format!("created {} in {}", ticket.id, board.column_title(&column))
         }
-        TicketAction::Move { id, column, force } => move_ticket(&board, id, column, *force)?,
+        TicketAction::Move { id, column, force, before } => move_ticket(&board, id, column, *force, before.as_deref())?,
         TicketAction::Edit { id, title, description, settings } => edit_ticket(&board, id, title.as_deref(), description.as_deref(), settings)?,
     };
     println!("{output}");
@@ -311,15 +314,29 @@ fn show_ticket(board: &Board, ticket: &Ticket) -> String {
     out
 }
 
-fn move_ticket(board: &Board, id: &str, column: &str, force: bool) -> Result<String> {
+fn move_ticket(board: &Board, id: &str, column: &str, force: bool, before: Option<&str>) -> Result<String> {
     require_column(&board.config, column)?;
     let ticket = board.tickets.load(id)?;
-    let check = board.check_move(&ticket, column)?;
-    if !check.missing_outputs.is_empty() && !force {
-        bail!("{id} has no {} yet; pass --force to move it anyway", check.missing_outputs.join(", "));
+    if let Some(other) = before {
+        let other = board.tickets.load(other)?;
+        ensure!(other.column == column, "{} is in {}, not {}", other.id, board.column_title(&other.column), board.column_title(column));
     }
-    board.move_ticket(id, column)?;
-    Ok(format!("moved {id} to {} (open it in Lanes to start or resume that stage's session)", board.column_title(column)))
+    let changes_column = ticket.column != column;
+    if changes_column {
+        let check = board.check_move(&ticket, column)?;
+        if !check.missing_outputs.is_empty() && !force {
+            bail!("{id} has no {} yet; pass --force to move it anyway", check.missing_outputs.join(", "));
+        }
+        board.move_ticket(id, column)?;
+    }
+    if before.is_some() || !changes_column {
+        board.place_ticket(id, before)?;
+    }
+    let position = before.map(|other| format!(", before {other}")).unwrap_or_default();
+    match changes_column {
+        true => Ok(format!("moved {id} to {}{position} (open it in Lanes to start or resume that stage's session)", board.column_title(column))),
+        false => Ok(format!("reordered {id} in {}{}", board.column_title(column), if before.is_some() { position } else { ", to the bottom".into() })),
+    }
 }
 
 fn edit_ticket(board: &Board, id: &str, title: Option<&str>, description: Option<&str>, settings: &SettingsArgs) -> Result<String> {
@@ -346,6 +363,37 @@ fn require_column(config: &BoardConfig, column: &str) -> Result<()> {
 mod tests {
     use super::*;
     use std::path::PathBuf;
+
+    #[test]
+    fn move_reorders_with_before_and_puts_moves_at_the_bottom() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = LanesHome::new(dir.path());
+        std::fs::write(
+            home.board_file(),
+            "[[columns]]
+id = \"backlog\"
+[[columns]]
+id = \"dev\"
+",
+        )
+        .unwrap();
+        let board = Board::open(home.clone(), PathBuf::from("lanes")).unwrap();
+        for id in ["T-1", "T-2", "T-3"] {
+            board.tickets.create(Some(id), "t", "", "backlog").unwrap();
+        }
+        let order = |column: &str| board.tickets.list().unwrap().into_iter().filter(|t| t.column == column).map(|t| t.id).collect::<Vec<_>>();
+        move_ticket(&board, "T-3", "backlog", false, Some("T-1")).unwrap();
+        assert_eq!(order("backlog"), ["T-3", "T-1", "T-2"]);
+        move_ticket(&board, "T-3", "backlog", false, None).unwrap();
+        assert_eq!(order("backlog"), ["T-1", "T-2", "T-3"]);
+
+        board.tickets.create(Some("T-4"), "t", "", "dev").unwrap();
+        move_ticket(&board, "T-1", "dev", false, None).unwrap();
+        assert_eq!(order("dev"), ["T-4", "T-1"]);
+        move_ticket(&board, "T-2", "dev", false, Some("T-4")).unwrap();
+        assert_eq!(order("dev"), ["T-2", "T-4", "T-1"]);
+        assert!(move_ticket(&board, "T-3", "dev", false, Some("T-3")).is_err(), "T-3 isn't in dev");
+    }
 
     #[test]
     fn edit_picks_an_offered_agent_and_show_reports_it() {
@@ -487,9 +535,9 @@ cwd = \".\"
         let board = Board::open(home.clone(), PathBuf::from("lanes")).unwrap();
         board.tickets.create(Some("T-1"), "t", "", "plan").unwrap();
 
-        assert!(move_ticket(&board, "T-1", "dev", false).unwrap_err().to_string().contains("--force"));
-        assert!(move_ticket(&board, "T-1", "nowhere", true).unwrap_err().to_string().contains("columns are plan, dev"));
-        move_ticket(&board, "T-1", "dev", true).unwrap();
+        assert!(move_ticket(&board, "T-1", "dev", false, None).unwrap_err().to_string().contains("--force"));
+        assert!(move_ticket(&board, "T-1", "nowhere", true, None).unwrap_err().to_string().contains("columns are plan, dev"));
+        move_ticket(&board, "T-1", "dev", true, None).unwrap();
         assert_eq!(board.tickets.load("T-1").unwrap().column, "dev");
         assert!(list_tickets(&board, Some("dev"), false).unwrap().starts_with("T-1\t[dev]"));
 

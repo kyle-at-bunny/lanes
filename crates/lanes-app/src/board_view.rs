@@ -63,6 +63,7 @@ impl Render for DragPreview {
 struct PendingMove {
     ticket_id: String,
     to: String,
+    before: Option<String>,
     missing: Vec<String>,
 }
 
@@ -407,29 +408,41 @@ impl LanesApp {
         cx.notify();
     }
 
-    fn request_move(&mut self, ticket_id: String, to: String, window: &mut Window, cx: &mut Context<Self>) {
+    /// Moves a ticket to `to`, just before `before` or else at the bottom; within its own column this only reorders.
+    fn request_move(&mut self, ticket_id: String, to: String, before: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
         let Some(ticket) = self.ticket(&ticket_id) else { return };
         if ticket.column == to {
-            return;
+            return self.reorder_ticket(&ticket_id, before.as_deref(), window, cx);
         }
         match self.board.check_move(ticket, &to) {
             Ok(check) if !check.missing_outputs.is_empty() => {
-                self.pending_move = Some(PendingMove { ticket_id, to, missing: check.missing_outputs });
+                self.pending_move = Some(PendingMove { ticket_id, to, before, missing: check.missing_outputs });
                 cx.notify();
             }
-            Ok(_) => self.move_ticket(&ticket_id, &to, window, cx),
+            Ok(_) => self.move_ticket(&ticket_id, &to, before.as_deref(), window, cx),
             Err(err) => self.notify_error(&err, window, cx),
         }
     }
 
-    fn move_ticket(&mut self, ticket_id: &str, to: &str, window: &mut Window, cx: &mut Context<Self>) {
+    fn reorder_ticket(&mut self, ticket_id: &str, before: Option<&str>, window: &mut Window, cx: &mut Context<Self>) {
+        if before == Some(ticket_id) {
+            return;
+        }
+        if let Err(err) = self.board.place_ticket(ticket_id, before) {
+            self.notify_error(&err, window, cx);
+        }
+        self.reload_tickets(window, cx);
+        cx.notify();
+    }
+
+    fn move_ticket(&mut self, ticket_id: &str, to: &str, before: Option<&str>, window: &mut Window, cx: &mut Context<Self>) {
         self.pending_move = None;
-        if let Err(err) = self.board.move_ticket(ticket_id, to) {
+        let moved = self.board.move_ticket(ticket_id, to).and_then(|_| before.map_or(Ok(()), |other| self.board.place_ticket(ticket_id, Some(other))));
+        if let Err(err) = moved {
             return self.notify_error(&err, window, cx);
         }
         self.reload_tickets(window, cx);
-        self.selected = Some(ticket_id.to_string());
-        if self.is_last_column(to) && self.board.config.defaults.cleanup_on_done {
+        if self.is_done_column(to) && self.board.config.defaults.cleanup_on_done {
             self.request_cleanup(ticket_id, window, cx);
         }
         cx.notify();
@@ -440,7 +453,7 @@ impl LanesApp {
         let Some(index) = self.board.config.column_index(&ticket.column) else { return };
         let target = index as isize + delta;
         if let Some(column) = usize::try_from(target).ok().and_then(|i| self.board.config.columns.get(i)) {
-            self.request_move(ticket_id.to_string(), column.id.clone(), window, cx);
+            self.request_move(ticket_id.to_string(), column.id.clone(), None, window, cx);
         }
     }
 
@@ -695,7 +708,7 @@ impl LanesApp {
 
     fn render_pending_move(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
         let pending = self.pending_move.as_ref()?;
-        let (ticket_id, to) = (pending.ticket_id.clone(), pending.to.clone());
+        let (ticket_id, to, before) = (pending.ticket_id.clone(), pending.to.clone(), pending.before.clone());
         Some(
             h_flex()
                 .px_3()
@@ -708,7 +721,7 @@ impl LanesApp {
                         .label("Move anyway")
                         .warning()
                         .small()
-                        .on_click(cx.listener(move |this, _, window, cx| this.move_ticket(&ticket_id, &to, window, cx))),
+                        .on_click(cx.listener(move |this, _, window, cx| this.move_ticket(&ticket_id, &to, before.as_deref(), window, cx))),
                 )
                 .child(Button::new("cancel-move").label("Cancel").ghost().small().on_click(cx.listener(|this, _, _, cx| {
                     this.pending_move = None;
@@ -755,7 +768,7 @@ impl LanesApp {
             .rounded_md()
             .bg(theme.muted.opacity(0.4))
             .drag_over::<DraggedTicket>(|style, _, _, cx| style.bg(cx.theme().accent.opacity(0.3)))
-            .on_drop(cx.listener(move |this, dragged: &DraggedTicket, window, cx| this.request_move(dragged.id.clone(), column_id.clone(), window, cx)))
+            .on_drop(cx.listener(move |this, dragged: &DraggedTicket, window, cx| this.request_move(dragged.id.clone(), column_id.clone(), None, window, cx)))
             .child(
                 h_flex()
                     .justify_between()
@@ -808,6 +821,7 @@ impl LanesApp {
         let nudge = self.nudge_label(ticket, cx);
         let prs = self.pr_badge(&ticket.id, cx);
         let dragged = DraggedTicket { id: ticket.id.clone(), title: format!("{} {}", ticket.id, ticket.title) };
+        let (drop_column, drop_before) = (ticket.column.clone(), ticket.id.clone());
         let theme = cx.theme();
         let (left_id, right_id) = (id.clone(), id.clone());
         v_flex()
@@ -824,6 +838,11 @@ impl LanesApp {
                 this.select(id.clone(), window, cx)
             }))
             .on_drag(dragged, |dragged, _, _, cx| cx.new(|_| DragPreview { title: dragged.title.clone() }))
+            .drag_over::<DraggedTicket>(|style, _, _, cx| style.border_color(cx.theme().ring).bg(cx.theme().accent.opacity(0.3)))
+            .on_drop(cx.listener(move |this, dragged: &DraggedTicket, window, cx| {
+                cx.stop_propagation();
+                this.request_move(dragged.id.clone(), drop_column.clone(), Some(drop_before.clone()), window, cx)
+            }))
             .child(h_flex().justify_between().child(card_id_label(ticket, cx)).child(h_flex().gap_1().children(self.card_tags(ticket)).child(session_tag(&session, cx))))
             .child(div().text_sm().child(ticket.title.clone()))
             .when_some(prs, |this, badge| this.child(badge))
@@ -882,7 +901,7 @@ impl LanesApp {
                     .child(div().text_xs().text_color(theme.muted_foreground).child(ticket.id.clone()))
                     .child(Tag::secondary().small().child(column_title))
                     .child(div().flex_1())
-                    .when(self.is_last_column(&ticket.column), |this| {
+                    .when(self.is_done_column(&ticket.column), |this| {
                         let ticket_id = ticket.id.clone();
                         this.child(
                             Button::new("finish-ticket")

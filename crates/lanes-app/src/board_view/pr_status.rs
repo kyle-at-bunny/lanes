@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::clipboard::Clipboard;
 use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{ActiveTheme, Sizable, Theme, h_flex};
 use gpui_kit::*;
@@ -112,7 +113,8 @@ impl LanesApp {
                     .xsmall()
                     .tooltip(url.clone())
                     .on_click(move |_, _, cx| cx.open_url(&target));
-                h_flex().items_center().gap_1().child(link).children(self.prs.chips(url, theme)).into_any_element()
+                let copy = Clipboard::new(SharedString::from(format!("copy-pr-{url}"))).value(url.clone()).tooltip("Copy link").xsmall();
+                h_flex().items_center().gap_1().child(link).child(copy).children(self.prs.chips(url, theme)).into_any_element()
             })
             .collect();
         Some(

@@ -13,6 +13,7 @@ pub mod defaults;
 pub mod dropped_paths;
 pub mod launch;
 pub mod link;
+pub mod ordering;
 pub mod paths;
 pub mod platform;
 pub mod pr_status;

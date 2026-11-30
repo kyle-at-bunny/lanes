@@ -15,7 +15,7 @@ kickoff_inline_limit = 6000  # with start = "prompt", longer briefs are passed a
 theme = "system"             # "system" | "light" | "dark" (the top-bar toggle updates this)
 terminal_theme = "match"     # "match" the app, or keep the terminal "dark" always
 pr_provider = "github"       # pull request status for PR links in artifacts: "github" (gh CLI) or "none"
-cleanup_on_done = false      # offer "Finish & clean up" automatically when a card lands in the last column
+cleanup_on_done = false      # offer "Finish & clean up" automatically when a card lands in a done column
 # A column can set `cleanup = "<command>"` (same templates as actions); it runs in that
 # column's session folder during "Finish & clean up", e.g. cleanup = "git worktree remove ."
 
@@ -88,6 +88,7 @@ produces = ["qa_result"]
 [[columns]]
 id = "done"
 title = "Done"
+done = true                  # tickets here are finished (Finish & clean up); without any `done`, the last column is
 
 # Action buttons shown on a ticket's detail panel. User-triggered only.
 # `command` runs through the system shell (cmd.exe on Windows, sh elsewhere) in the ticket's

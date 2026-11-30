@@ -11,7 +11,7 @@ lanes board                                   Summarise columns, their settings,
 lanes ticket list [--column <id>] [--json]    List tickets
 lanes ticket show <ID>                        Show a ticket: column, work item link, sessions, artifact status
 lanes ticket create "<title>" [--id <ID>] [--description "<text>"] [--column <id>] [--link <url> [--link-key <KEY>]] [--cwd <folder>] [--column-cwd <col>=<folder>]... [--agent <name>] [--lean [true|false]]
-lanes ticket move <ID> <column> [--force]     Move a ticket
+lanes ticket move <ID> <column> [--force] [--before <ID>]     Move or reorder a ticket
 lanes ticket edit <ID> [--title "<t>"] [--description "<d>"] [--link <url> [--link-key <KEY>]] [--cwd <folder>] [--column-cwd <col>=<folder>]... [--agent <name>] [--lean [true|false]]
 lanes config check                            Validate board.toml and the prompt files it references
 lanes config schema [--write]                 Print board.toml's JSON Schema; --write saves board.schema.json and points board.toml at it
@@ -33,7 +33,7 @@ lanes spend [--ticket <ID>]                   Token spend per ticket and stage, 
 
 **Spend.** `spend` reads Claude Code's own transcripts for every session each ticket has had, including sessions replaced by **Start fresh from summary**. It counts subagents too. Figures are input-token equivalents at API price ratios. See [`[spend]`](configuration.md#spend).
 
-**Moving tickets.** `ticket move` refuses to move a ticket forward while its current column's required outputs are missing; `--force` moves it anyway. Moving from the CLI doesn't start the new stage's session. Open the ticket in Lanes to start or resume it.
+**Moving tickets.** `ticket move` refuses to move a ticket forward while its current column's required outputs are missing; `--force` moves it anyway. Moving from the CLI doesn't start the new stage's session. Open the ticket in Lanes to start or resume it. A moved ticket goes to the bottom of its new column; `--before <ID>` puts it just before that ticket instead, and with the ticket's own column it reorders it.
 
 ## Artifacts
 

@@ -39,7 +39,7 @@ Lanes reloads `board.toml` automatically when it changes. If the new file is inv
 | `theme` | `"system"` | `"system"`, `"light"` or `"dark"`. The top-bar button updates this. |
 | `terminal_theme` | `"match"` | `"match"` follows the app theme; `"dark"` keeps terminals dark in light mode. |
 | `pr_provider` | `"github"` | Where pull request status comes from: `"github"` (the GitHub CLI, `gh`) or `"none"` (PR links stay plain links). See [Pull request status](#in-the-app). |
-| `cleanup_on_done` | `false` | Offer **Finish & clean up** automatically when a card lands in the last column. |
+| `cleanup_on_done` | `false` | Offer **Finish & clean up** automatically when a card lands in a done column (see the column key `done`). |
 
 ## Artifacts
 
@@ -149,6 +149,7 @@ permission_mode = "plan"
 | `reentry` | Template for the message used when a ticket returns to this stage with changed inputs. With `start = "wait"` it is typed into Claude's input box without being sent, so you can edit it first. In external terminals, and with `"prompt"`, it is sent. |
 | `handoff` | Template for the message the **Request handoff** button sends, asking the session to write its outputs. |
 | `cleanup` | Command run during **Finish & clean up** in this stage's session folder. |
+| `done` | `true` marks the column where tickets are finished: their panel offers **Finish & clean up** (automatically on arrival with `cleanup_on_done`), and `lanes spend` counts them as finished. Several columns can set it. If none does, the last column is the done column, so columns after Done (a sandbox, say) need one column marked `done`. |
 | `[[columns.actions]]` | Action buttons shown on tickets in this column. |
 
 Model, effort, permission mode and extra arguments are passed again on every launch, including resumes. The prompt is fixed when a session is created: editing a column's prompt affects new sessions only.
@@ -274,7 +275,7 @@ Lean is the same request for every agent, and each adapter does what its CLI all
 | Claude Code | yes | yes | yes | yes |
 | OpenCode | no | no | no | yes |
 
-**Measuring it.** `lanes spend` reads Claude Code's transcripts for every session each ticket has had. It prints spend per ticket and stage, and a comparison of the two arms using the mean spend of finished tickets. A ticket is finished once it's in the last column or archived. The ticket panel shows the same figures for the selected ticket. Spend is counted in input-token equivalents at API price ratios: a cache read counts 0.1, a cache write 1.25 (5-minute cache) or 2 (1-hour cache), output 5. How a subscription plan weighs these isn't documented, so treat the figures as relative.
+**Measuring it.** `lanes spend` reads Claude Code's transcripts for every session each ticket has had. It prints spend per ticket and stage, and a comparison of the two arms using the mean spend of finished tickets. A ticket is finished once it's in a done column or archived. The ticket panel shows the same figures for the selected ticket. Spend is counted in input-token equivalents at API price ratios: a cache read counts 0.1, a cache write 1.25 (5-minute cache) or 2 (1-hour cache), output 5. How a subscription plan weighs these isn't documented, so treat the figures as relative.
 
 ## Work item links
 

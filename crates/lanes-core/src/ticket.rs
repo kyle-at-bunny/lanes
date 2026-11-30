@@ -44,6 +44,9 @@ pub struct Ticket {
     /// Lean sessions picked for this ticket, whatever `[spend] mode` says; see `SpendConfig::variant`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub lean: bool,
+    /// Position in its column, lowest first; tickets without one are placed by when they were created.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rank: Option<f64>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -103,6 +106,12 @@ impl Ticket {
         }
         self.history.push(Move { from: Some(self.column.clone()), to: column.to_string(), at: now_unix() });
         self.column = column.to_string();
+        self.rank = None;
+    }
+
+    /// Where the ticket sits in its column: its rank, else its creation time.
+    pub fn order_key(&self) -> f64 {
+        self.rank.unwrap_or(self.created_at as f64)
     }
 
     /// Whether any stage has started a session, including ones since replaced.
@@ -230,6 +239,7 @@ impl TicketStore {
             retired_sessions: Vec::new(),
             agent: None,
             lean: false,
+            rank: None,
         };
         self.save(&ticket)?;
         timeline::record(&self.home, &ticket.id, EventKind::Created, format!("created in {column}"))?;
@@ -289,7 +299,7 @@ fn scan_in(dir: &std::path::Path) -> Result<TicketScan> {
             }
         }
     }
-    scan.tickets.sort_by(|a, b| a.created_at.cmp(&b.created_at).then_with(|| a.id.cmp(&b.id)));
+    scan.tickets.sort_by(|a, b| a.order_key().total_cmp(&b.order_key()).then_with(|| a.created_at.cmp(&b.created_at)).then_with(|| a.id.cmp(&b.id)));
     Ok(scan)
 }
 

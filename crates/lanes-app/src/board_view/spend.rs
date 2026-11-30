@@ -28,7 +28,7 @@ impl LanesApp {
         if fresh || !self.spend.loading.insert(ticket.id.clone()) {
             return;
         }
-        let (config, finished) = (self.board.config.clone(), self.is_last_column(&ticket.column));
+        let (config, finished) = (self.board.config.clone(), self.is_done_column(&ticket.column));
         let background = cx.background_executor().clone();
         cx.spawn(async move |this, cx| {
             let spend = background.spawn(async move { ledger::ticket_spend(&ticket, &config, finished, |id| ledger::agent_usage(&ticket, id)) }).await;

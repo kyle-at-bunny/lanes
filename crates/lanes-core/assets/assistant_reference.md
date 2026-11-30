@@ -8,9 +8,10 @@
 - `{{ lanes }} ticket edit <id> [--title "<t>"] [--description "<d>"] [--link <work item URL>] [--link-key <KEY>] [--cwd <folder>] [--column-cwd <column>=<folder>] [--agent <name>] [--lean [true|false]]`
   An empty value clears `--link`, `--cwd` or a `--column-cwd` entry. Folder changes apply to new sessions only.
   `--agent` and `--lean` only work before the ticket's first session; `--agent` takes an agent the board offers (see Agents below).
-- `{{ lanes }} ticket move <id> <column> [--force]` refuses when the ticket is missing outputs its current
+- `{{ lanes }} ticket move <id> <column> [--force] [--before <id>]` refuses when the ticket is missing outputs its current
   column requires. Only use --force when the user agrees. Moving never starts a session; the user opens
-  the ticket in Lanes and clicks Start session.
+  the ticket in Lanes and clicks Start session. Moves land at the bottom of the column; `--before` places the
+  ticket just before another one, and with the ticket's own column it just reorders.
 - `{{ lanes }} artifact get --ticket <id> <name>` / `artifact set --ticket <id> <name> "<value>"`
 - `{{ lanes }} config check` validates board.toml and the prompt files it references.
 - `{{ lanes }} spend [--ticket <id>]` shows token spend per ticket and stage, and compares the `[spend]` A/B arms.
@@ -36,7 +37,7 @@ GitHub MCP server), use them to read work items.
 - `[[columns]]` entries appear in order. Keys: `id`, `title`, `cwd` (folder the stage's sessions run in; a
   template such as `~/worktrees/{{ '{{' }} ticket.id {{ '}}' }}`; omit for holding lanes like Backlog/Done), `prompt` (file under
   `{{ home }}/prompts/`), `consumes` and `produces` (artifact names; a trailing `?` makes an input optional),
-  `model`, `effort`, `permission_mode`, `extra_args`, `start`, `max_context`, `reentry`, `handoff`, `cleanup`, and `[[columns.actions]]`
+  `model`, `effort`, `permission_mode`, `extra_args`, `start`, `max_context`, `reentry`, `handoff`, `cleanup`, `done` (tickets here are finished and get Finish & clean up; without any, the last column is), and `[[columns.actions]]`
   buttons (`label`, `command`, optional `cwd`).
 - `start` (in `[defaults]` or per column): `"wait"` (default) gives a new session the ticket brief as context and
   waits for the user's first message; `"prompt"` sends the brief as the first message so the agent starts at once.

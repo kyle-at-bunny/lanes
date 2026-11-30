@@ -74,13 +74,28 @@ impl Board {
         self.tickets.save(&ticket)
     }
 
+    /// Puts the ticket just before `before` in its column, or last when `before` is None.
+    pub fn place_ticket(&self, ticket_id: &str, before: Option<&str>) -> Result<()> {
+        let column = self.tickets.load(ticket_id)?.column;
+        let tickets = self.tickets.list()?;
+        let ordered: Vec<&Ticket> = tickets.iter().filter(|t| t.column == column).collect();
+        for (id, rank) in crate::ordering::placement(&ordered, ticket_id, before) {
+            let mut ticket = self.tickets.load(&id)?;
+            ticket.rank = Some(rank);
+            self.tickets.save(&ticket)?;
+        }
+        Ok(())
+    }
+
+    /// Moves the ticket to the bottom of another column.
     pub fn move_ticket(&self, ticket_id: &str, to: &str) -> Result<Ticket> {
         let mut ticket = self.tickets.load(ticket_id)?;
         let from = self.column_title(&ticket.column);
         ticket.move_to(to);
         self.tickets.save(&ticket)?;
+        self.place_ticket(ticket_id, None)?;
         timeline::record(&self.home, ticket_id, EventKind::Moved, format!("{from} → {}", self.column_title(to)))?;
-        Ok(ticket)
+        self.tickets.load(ticket_id)
     }
 
     pub fn prepare_action(&self, ticket: &Ticket, action: &ActionDef) -> Result<PreparedAction> {

@@ -230,6 +230,9 @@ pub struct ColumnDef {
     pub max_context: Option<u32>,
     /// Overrides `[defaults] start` for this column.
     pub start: Option<StartMode>,
+    /// Tickets here are finished: the panel offers Finish & clean up, and spend counts them as done. Without any, the last column is.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub done: bool,
 }
 
 /// A user-triggered command button; `command` and `cwd` are minijinja templates.
@@ -385,6 +388,14 @@ impl BoardConfig {
         self.columns.iter().position(|c| c.id == id)
     }
 
+    /// Whether tickets in this column are finished: a column with `done = true`, or the last column when none has it.
+    pub fn is_done_column(&self, id: &str) -> bool {
+        match self.columns.iter().any(|c| c.done) {
+            true => self.column(id).is_some_and(|c| c.done),
+            false => self.columns.last().is_some_and(|c| c.id == id),
+        }
+    }
+
     pub fn first_column(&self) -> &ColumnDef {
         &self.columns[0]
     }
@@ -482,6 +493,15 @@ path = "review-notes.md"
         assert_eq!(both.agent_program_with(Claude, found).unwrap(), "new");
         assert_eq!(both.agent_program_with(OpenCode, found).unwrap(), "C:/oc/opencode.exe");
         assert_eq!(both.defaults.agent, Claude);
+    }
+
+    #[test]
+    fn done_columns_are_marked_or_else_the_last_one() {
+        let unmarked = BoardConfig::parse("[[columns]]\nid = \"dev\"\n[[columns]]\nid = \"done\"\n").unwrap();
+        assert!(unmarked.is_done_column("done") && !unmarked.is_done_column("dev"));
+        let marked = BoardConfig::parse("[[columns]]\nid = \"dev\"\n[[columns]]\nid = \"done\"\ndone = true\n[[columns]]\nid = \"sandbox\"\n").unwrap();
+        assert!(marked.is_done_column("done"));
+        assert!(!marked.is_done_column("sandbox") && !marked.is_done_column("dev") && !marked.is_done_column("nope"));
     }
 
     #[test]

@@ -9,8 +9,8 @@ use lanes_core::cleanup::{self, CleanupPlan, CleanupReport};
 use super::LanesApp;
 
 impl LanesApp {
-    pub(super) fn is_last_column(&self, column_id: &str) -> bool {
-        self.board.config.columns.last().is_some_and(|c| c.id == column_id)
+    pub(super) fn is_done_column(&self, column_id: &str) -> bool {
+        self.board.config.is_done_column(column_id)
     }
 
     /// Works out what cleanup would do and asks the user to confirm it.
@@ -173,6 +173,8 @@ fn describe_plan(plan: &CleanupPlan) -> Vec<AnyElement> {
     lines.push(format!("• stop the ticket's running sessions ({sessions} recorded) and remove {files}"));
     lines.extend(plan.commands.iter().map(|c| format!("• run {}: {}", c.label, c.command)));
     lines.push("• move the ticket to the archive (artifacts and timeline are kept; you can restore it)".into());
-    lines.push(format!("• leave {}'s own session data alone (it expires under its own retention setting)", plan.agent_names));
+    if !plan.session_ids.is_empty() {
+        lines.push(format!("• leave {}'s own session data alone (it expires under its own retention setting)", plan.agent_names));
+    }
     lines.into_iter().map(|line| div().child(line).into_any_element()).collect()
 }
