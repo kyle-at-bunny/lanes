@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use gpui_kit::component::{ActiveTheme, Theme, h_flex, v_flex};
 use gpui_kit::*;
-use lanes_core::artifact_status::{StatusLine, StatusStore, Tone, tone};
+use lanes_core::artifact_status::{StatusLine, StatusStore, Tone};
 use lanes_core::ticket::Ticket;
 
 use super::pr_status::tinted_tag;
@@ -12,7 +12,7 @@ impl LanesApp {
     /// Re-reads every ticket's artifact statuses; called with each ticket reload.
     pub(super) fn reload_statuses(&mut self) {
         let (home, config) = (&self.board.home, &self.board.config);
-        self.statuses = self.tickets.iter().map(|t| (t.id.clone(), StatusStore::new(home, config, &t.id).summary().unwrap_or_default())).collect();
+        self.statuses = self.tickets.iter().map(|t| (t.id.clone(), StatusStore::new(home, config, &t.id).summary(&t.column).unwrap_or_default())).collect();
     }
 
     /// The card's Status list: a "▸ Status 2/4" toggle, closed until opened, whose rows open that artifact.
@@ -92,7 +92,7 @@ fn status_word(line: &StatusLine, theme: &Theme) -> AnyElement {
     let Some(status) = &line.status else {
         return div().text_color(theme.muted_foreground).child("not set").into_any_element();
     };
-    let color = match tone(&status.word) {
+    let color = match line.tone {
         Tone::Good => theme.success,
         Tone::Bad => theme.danger,
         Tone::Neutral => theme.info,

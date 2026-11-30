@@ -38,11 +38,12 @@ GitHub MCP server), use them to read work items.
 - `[[columns]]` entries appear in order. Keys: `id`, `title`, `cwd` (folder the stage's sessions run in; a
   template such as `~/worktrees/{{ '{{' }} ticket.id {{ '}}' }}`; omit for holding lanes like Backlog/Done), `prompt` (file under
   `{{ home }}/prompts/`), `consumes` and `produces` (artifact names; a trailing `?` makes an input optional),
-  `model`, `effort`, `permission_mode`, `extra_args`, `start`, `max_context`, `reentry`, `handoff`, `cleanup`, `done` (tickets here are finished and get Finish & clean up; without any, the last column is), and `[[columns.actions]]`
+  `model`, `effort`, `permission_mode`, `extra_args`, `start`, `max_context`, `reentry`, `handoff`, `cleanup`, `done` (tickets here are finished and get Finish & clean up; without any, the last column is), `artifacts` (the artifacts
+  that matter here besides its consumes/produces, so separate workflows on one board don't show each other's statuses and artifacts; unset shows all), and `[[columns.actions]]`
   buttons (`label`, `command`, optional `cwd`).
 - `start` (in `[defaults]` or per column): `"wait"` (default) gives a new session the ticket brief as context and
   waits for the user's first message; `"prompt"` sends the brief as the first message so the agent starts at once.
-- `[artifacts.<name>]` has `type = "file"`, `"text"` or `"html"`, a `description`, optional `inline = true` (markdown files only), and optional `statuses = ["PASSED", "FAILED"]`: the one-word outcomes its stage picks from, shown in the Status list on each board card. The producing stage's prompt tells its agent to set one with `artifact status`; sessions started before `statuses` was added don't have that instruction, so tell the user to ask them or set it with the command. Prefer words Lanes colours: DONE, PASSED, MERGED, OKAY, APPROVED (green) and FAILED, NOT OKAY, BLOCKED, CHANGES (red); others show blue. HTML artifacts are self-contained pages the user opens in their browser.
+- `[artifacts.<name>]` has `type = "file"`, `"text"` or `"html"`, a `description`, optional `inline = true` (markdown files only), and optional `statuses = ["PASSED", "FAILED"]`: the one-word outcomes its stage picks from, shown in the Status list on each board card. The producing stage's prompt tells its agent to set one with `artifact status`; sessions started before `statuses` was added don't have that instruction, so tell the user to ask them or set it with the command. Set `good = [...]` and `bad = [...]` (each a subset of `statuses`) to choose which words show green and red; unclassified words fall back to a built-in list (DONE, PASSED, MERGED, OKAY, APPROVED green; FAILED, NOT OKAY, BLOCKED, CHANGES red) and otherwise show blue. HTML artifacts are self-contained pages the user opens in their browser.
 - `[defaults]` holds board-wide settings, e.g. `model`, `effort`, `start`, `terminal` (`"embedded"` or `"external"`),
   `pr_provider` (`"github"` or `"none"`, where PR status on cards comes from); `[[actions]]` are buttons on every ticket.
 - Agents: `[defaults] agent` (`"claude"` or `"opencode"`) runs new sessions; `[defaults] agents = ["opencode"]` lists others a
@@ -59,6 +60,36 @@ GitHub MCP server), use them to read work items.
 
 To add a column: insert a `[[columns]]` block at the right position, create its prompt file, then run
 `{{ lanes }} config check` and fix anything it reports. Always run the check after any config edit.
+
+## Recipes
+
+### Statuses on cards
+When the user wants each ticket to show stage outcomes (e.g. "QA PASSED", "Dev MERGED"):
+1. Agree the words with the user, per artifact: one word or a short phrase each, in capitals.
+2. Add them to the artifact in board.toml, with the words that should be green and red:
+   ```toml
+   [artifacts.qa_result]
+   statuses = ["PASSED", "FAILED"]
+   good = ["PASSED"]
+   bad = ["FAILED"]
+   ```
+   Words in neither list fall back to Lanes' built-in colours, else blue. `good` and `bad` may only use words from
+   `statuses`.
+3. Run `{{ lanes }} config check`.
+4. New sessions of the producing stage are told to set the status themselves. Sessions that already exist were
+   started before, so for those tickets either ask the user to tell that session to set it, or, when the user tells you
+   the outcome, set it yourself: `{{ lanes }} artifact status --ticket <id> <artifact> <WORD>`. Never guess an outcome.
+5. The statuses appear under "▸ Status" on each card, for the artifacts that matter to the ticket's column (next recipe).
+
+### Several workflows on one board
+When a board holds independent workflows (e.g. an R&D column, a peer-review column and a main pipeline), give every
+column an `artifacts` list, so a ticket's card and Artifacts tab only show its own workflow's artifacts:
+- A single-column workflow: `artifacts = []`, which means only what that column consumes and produces.
+- Every column of a pipeline, holding lanes such as Backlog and Done included: the pipeline's artifacts, e.g.
+  `artifacts = ["plan", "branch", "review_notes", "qa_result"]`.
+- A column without `artifacts` shows every artifact on the board, so leave none out. `{{ lanes }} board` lists the
+  columns and artifacts to check against.
+- Mark the pipeline's finishing column `done = true`, so a column after it (a sandbox, say) isn't treated as done.
 
 ## Rules
 - Change tickets only through the commands above; never edit files under `tickets/` or `state/` directly.

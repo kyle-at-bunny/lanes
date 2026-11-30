@@ -185,6 +185,12 @@ pub struct ArtifactDef {
     /// One-word statuses the producing stage picks from, e.g. ["PASSED", "FAILED"]; shown in the ticket's Status summary.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub statuses: Vec<String>,
+    /// Statuses shown green, e.g. ["PASSED"]; each must be one of `statuses`. Unclassified words fall back to Lanes' built-in list.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub good: Vec<String>,
+    /// Statuses shown red, e.g. ["FAILED"]; each must be one of `statuses`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub bad: Vec<String>,
 }
 
 impl ArtifactDef {
@@ -236,6 +242,9 @@ pub struct ColumnDef {
     /// Tickets here are finished: the panel offers Finish & clean up, and spend counts them as done. Without any, the last column is.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub done: bool,
+    /// The artifacts that matter to tickets here, besides those it consumes and produces; others are hidden from its cards' Status list and the Artifacts tab. Unset: all of them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub artifacts: Option<Vec<String>>,
 }
 
 /// A user-triggered command button; `command` and `cwd` are minijinja templates.
@@ -391,6 +400,13 @@ impl BoardConfig {
         self.columns.iter().position(|c| c.id == id)
     }
 
+    /// Whether an artifact matters to tickets in this column: listed in its `artifacts`, consumed or produced by it, or anything when it has no list.
+    pub fn is_relevant_artifact(&self, column_id: &str, artifact: &str) -> bool {
+        let Some(column) = self.column(column_id) else { return true };
+        let Some(listed) = &column.artifacts else { return true };
+        listed.iter().any(|name| name == artifact) || column.consumed().chain(column.produced()).any(|a| a.name == artifact)
+    }
+
     /// Whether tickets in this column are finished: a column with `done = true`, or the last column when none has it.
     pub fn is_done_column(&self, id: &str) -> bool {
         match self.columns.iter().any(|c| c.done) {
@@ -443,14 +459,21 @@ impl BoardConfig {
                     problems.push(format!("artifact '{name}' lists status '{word}' twice"));
                 }
             }
+            let classified = def.good.iter().map(|w| ("good", w)).chain(def.bad.iter().map(|w| ("bad", w)));
+            for (list, word) in classified {
+                if !seen.contains(&word.trim().to_ascii_uppercase()) {
+                    problems.push(format!("artifact '{name}' has '{word}' in {list} but not in statuses"));
+                }
+            }
         }
     }
 
     fn check_artifact_refs(&self, problems: &mut Vec<String>) {
         for column in &self.columns {
-            for artifact in column.consumed().chain(column.produced()) {
-                if !self.artifacts.contains_key(artifact.name) {
-                    problems.push(format!("column '{}' references unknown artifact '{}'", column.id, artifact.name));
+            let listed = column.artifacts.iter().flatten().map(String::as_str);
+            for name in column.consumed().chain(column.produced()).map(|a| a.name).chain(listed) {
+                if !self.artifacts.contains_key(name) {
+                    problems.push(format!("column '{}' references unknown artifact '{}'", column.id, name));
                 }
             }
         }
@@ -510,6 +533,20 @@ path = "review-notes.md"
         assert_eq!(both.agent_program_with(Claude, found).unwrap(), "new");
         assert_eq!(both.agent_program_with(OpenCode, found).unwrap(), "C:/oc/opencode.exe");
         assert_eq!(both.defaults.agent, Claude);
+    }
+
+    #[test]
+    fn columns_can_limit_the_artifacts_that_matter_to_them() {
+        let board = "[artifacts.plan]\ntype = \"file\"\n[artifacts.branch]\ntype = \"text\"\n[artifacts.research]\ntype = \"file\"\n\
+[[columns]]\nid = \"dev\"\nartifacts = [\"plan\"]\nproduces = [\"branch\"]\n[[columns]]\nid = \"rnd\"\nartifacts = [\"research\"]\n[[columns]]\nid = \"misc\"\n";
+        let config = BoardConfig::parse(board).unwrap();
+        let relevant = |column: &str, names: &[&'static str]| names.iter().filter(|n| config.is_relevant_artifact(column, n)).copied().collect::<Vec<&'static str>>();
+        let all = ["plan", "branch", "research"];
+        assert_eq!(relevant("dev", &all), ["plan", "branch"]);
+        assert_eq!(relevant("rnd", &all), ["research"]);
+        assert_eq!(relevant("misc", &all), all);
+        let unknown = BoardConfig::parse("[[columns]]\nid = \"a\"\nartifacts = [\"nope\"]\n").unwrap_err();
+        assert!(format!("{unknown:#}").contains("column 'a' references unknown artifact 'nope'"));
     }
 
     #[test]

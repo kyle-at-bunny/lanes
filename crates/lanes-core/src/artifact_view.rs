@@ -69,8 +69,12 @@ impl ArtifactPanel {
         let is_output = |name: &str| outputs.iter().any(|o| o.name == name);
         let inputs: Vec<ArtifactRef<'_>> = column.map(ColumnDef::consumed).into_iter().flatten().filter(|a| !is_output(a.name)).collect();
         let is_input = |name: &str| inputs.iter().any(|i| i.name == name);
-        let other: Vec<ArtifactRef<'_>> =
-            config.artifacts.keys().filter(|name| !is_output(name) && !is_input(name)).map(|name| ArtifactRef { name, optional: true }).collect();
+        let other: Vec<ArtifactRef<'_>> = config
+            .artifacts
+            .keys()
+            .filter(|name| !is_output(name) && !is_input(name) && config.is_relevant_artifact(&ticket.column, name))
+            .map(|name| ArtifactRef { name, optional: true })
+            .collect();
         Ok(Self {
             inputs: inputs.into_iter().map(entry).collect::<Result<_>>()?,
             outputs: outputs.iter().copied().map(entry).collect::<Result<_>>()?,
@@ -292,6 +296,24 @@ produces = ["branch"]
         assert_eq!(by(Some(timeline::USER)), "written by you · 5m ago");
         assert_eq!(by(None), "updated 5m ago");
         assert_eq!(Provenance { by: None, at: 1000 }.describe(&config, 1010), "updated just now");
+    }
+
+    #[test]
+    fn other_only_lists_artifacts_that_matter_to_the_column() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = LanesHome::new(dir.path());
+        let config = BoardConfig::parse(&BOARD.replace(
+            "id = \"dev\"
+",
+            "id = \"dev\"
+artifacts = []
+",
+        ))
+        .unwrap();
+        let ticket = TicketStore::new(home.clone()).create(Some("T-1"), "t", "", "dev").unwrap();
+        let panel = ArtifactPanel::load(&home, &config, &ticket).unwrap();
+        assert!(panel.other.is_empty(), "qa isn't listed for dev, so it stays out of Other");
+        assert_eq!(panel.inputs.len() + panel.outputs.len(), 3, "the column's own inputs and outputs always show");
     }
 
     #[test]

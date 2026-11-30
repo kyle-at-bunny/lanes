@@ -35,7 +35,9 @@ cleanup_on_done = false      # offer "Finish & clean up" automatically when a ca
 type = "file"
 inline = true
 description = "Implementation plan: goal, approach, files to change, risks, and how to verify."
-statuses = ["DONE", "NOT DONE"]   # one-word outcomes the stage picks from; shown in the ticket's Status summary
+statuses = ["DONE", "NOT DONE"]   # one-word outcomes the stage picks from; shown on the ticket's card
+good = ["DONE"]                    # shown green (bad = [...] shows red; others fall back to a built-in list)
+bad = ["NOT DONE"]
 
 [artifacts.branch]
 type = "text"

@@ -36,6 +36,8 @@ pub struct StatusLine {
     /// The title of the column that produces it, when one does.
     pub stage: Option<String>,
     pub status: Option<ArtifactStatus>,
+    /// How the current status reads; neutral when none is set.
+    pub tone: Tone,
 }
 
 pub struct StatusStore<'a> {
@@ -66,19 +68,21 @@ impl<'a> StatusStore<'a> {
         Ok(word)
     }
 
-    /// Every artifact that has statuses, ordered by the first column that produces it.
-    pub fn summary(&self) -> Result<Vec<StatusLine>> {
+    /// Every artifact with statuses that matters to the ticket's `column`, ordered by the first column that produces it.
+    pub fn summary(&self, column: &str) -> Result<Vec<StatusLine>> {
         let mut all = self.read_all()?;
         let mut lines: Vec<(usize, StatusLine)> = self
             .config
             .artifacts
             .iter()
-            .filter(|(_, def)| !def.statuses.is_empty())
-            .map(|(name, _)| {
+            .filter(|(name, def)| !def.statuses.is_empty() && self.config.is_relevant_artifact(column, name))
+            .map(|(name, def)| {
                 let producer = self.config.columns.iter().enumerate().find(|(_, c)| c.produced().any(|a| a.name == name.as_str()));
                 let stage = producer.map(|(_, c)| c.title().to_string());
                 let label = self.label(name, producer.map(|(_, c)| c));
-                (producer.map_or(usize::MAX, |(i, _)| i), StatusLine { artifact: name.clone(), label, stage, status: all.remove(name) })
+                let status = all.remove(name);
+                let tone = status.as_ref().map_or(Tone::Neutral, |s| tone_for(def, &s.word));
+                (producer.map_or(usize::MAX, |(i, _)| i), StatusLine { artifact: name.clone(), label, stage, status, tone })
             })
             .collect();
         lines.sort_by_key(|(order, line)| (*order, line.artifact.clone()));
@@ -110,6 +114,16 @@ impl<'a> StatusStore<'a> {
 
     fn file(&self) -> std::path::PathBuf {
         self.home.ticket_dir(self.ticket_id).join("status.toml")
+    }
+}
+
+/// The artifact's own `good` / `bad` lists decide first; words they don't name fall back to the built-in list.
+pub fn tone_for(def: &crate::config::ArtifactDef, word: &str) -> Tone {
+    let listed = |list: &[String]| list.iter().any(|w| w.trim().eq_ignore_ascii_case(word.trim()));
+    match () {
+        _ if listed(&def.good) => Tone::Good,
+        _ if listed(&def.bad) => Tone::Bad,
+        _ => tone(word),
     }
 }
 
@@ -161,7 +175,7 @@ produces = ["qa_result"]
         assert!(store.set("qa_result", "maybe", None).unwrap_err().to_string().contains("use one of PASSED, FAILED"));
         assert!(store.set("notes", "DONE", None).unwrap_err().to_string().contains("has no statuses"));
 
-        let summary = store.summary().unwrap();
+        let summary = store.summary("plan").unwrap();
         let rows: Vec<_> = summary.iter().map(|l| (l.artifact.as_str(), l.label.as_str(), l.status.as_ref().map(|s| s.word.as_str()))).collect();
         assert_eq!(rows, [("plan", "Plan", None), ("qa_result", "QA", Some("PASSED"))]);
         assert_eq!(store.get("qa_result").unwrap().unwrap().by.as_deref(), Some("qa"));
@@ -172,8 +186,31 @@ produces = ["qa_result"]
         let board = BOARD.replace("[artifacts.notes]\ntype = \"file\"\n", "[artifacts.notes]\ntype = \"file\"\nstatuses = [\"OK\"]\n");
         let (dir, config) = (tempfile::tempdir().unwrap(), BoardConfig::parse(&board).unwrap());
         let home = LanesHome::new(dir.path());
-        let labels: Vec<String> = StatusStore::new(&home, &config, "T-1").summary().unwrap().into_iter().map(|l| l.label).collect();
+        let labels: Vec<String> = StatusStore::new(&home, &config, "T-1").summary("plan").unwrap().into_iter().map(|l| l.label).collect();
         assert_eq!(labels, ["Plan · notes", "Plan · plan", "QA"]);
+    }
+
+    #[test]
+    fn the_summary_only_lists_artifacts_that_matter_to_the_column() {
+        let board = BOARD.replace("id = \"qa\"\ntitle = \"QA\"\n", "id = \"qa\"\ntitle = \"QA\"\nartifacts = []\n");
+        let (dir, config) = (tempfile::tempdir().unwrap(), BoardConfig::parse(&board).unwrap());
+        let home = LanesHome::new(dir.path());
+        let names = |column: &str| StatusStore::new(&home, &config, "T-1").summary(column).unwrap().into_iter().map(|l| l.artifact).collect::<Vec<_>>();
+        assert_eq!(names("qa"), ["qa_result"]);
+        assert_eq!(names("plan"), ["plan", "qa_result"]);
+    }
+
+    #[test]
+    fn an_artifacts_good_and_bad_lists_override_the_built_in_words() {
+        let board = "[artifacts.ship]\ntype = \"text\"\nstatuses = [\"SHIPPED\", \"NOT DONE\", \"DONE\", \"OPEN\"]\ngood = [\"shipped\"]\nbad = [\"NOT DONE\", \"DONE\"]\n[[columns]]\nid = \"a\"\n";
+        let config = BoardConfig::parse(board).unwrap();
+        let def = &config.artifacts["ship"];
+        assert_eq!(
+            [tone_for(def, "SHIPPED"), tone_for(def, "not done"), tone_for(def, "DONE"), tone_for(def, "OPEN")],
+            [Tone::Good, Tone::Bad, Tone::Bad, Tone::Neutral]
+        );
+        let typo = BoardConfig::parse(&board.replace("good = [\"shipped\"]", "good = [\"SHIPED\"]")).unwrap_err();
+        assert!(format!("{typo:#}").contains("artifact 'ship' has 'SHIPED' in good but not in statuses"));
     }
 
     #[test]

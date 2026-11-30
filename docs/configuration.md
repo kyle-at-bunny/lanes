@@ -56,6 +56,8 @@ description = "Implementation plan: goal, approach, files to change, risks, and 
 type = "text"
 description = "One line per repository, exactly in this format: `<absolute repo path> | <branch> | <PR URL or \"no PR\">`. No other text."
 statuses = ["MERGED", "OPEN", "COMMENTS", "NO PR"]   # optional: one-word statuses the producing stage picks from
+good = ["MERGED"]                                    # optional: shown green
+bad = ["COMMENTS"]                                   # optional: shown red
 
 [artifacts.mockup]
 type = "html"
@@ -69,13 +71,13 @@ The `description` is shown to both sides: the producing stage is told what to wr
 - **HTML artifacts** live at `tickets/<ID>/artifacts/<path>` like file artifacts. The producing session is asked for a single self-contained page (inline CSS and scripts), and later stages are given its path, never its content (`inline` is ignored). Use them for mockups, reports and anything better viewed than read.
 - **Optional inputs:** in `consumes`, a trailing `?` (e.g. `"review_notes?"`) marks the input as optional. Missing optional inputs are simply left out of the prompt.
 - **Missing outputs:** moving a ticket forward when any non-optional `produces` artifact is missing asks for confirmation. It never blocks.
-- **Statuses:** `statuses` lists the one-word outcomes an artifact can have, e.g. `["PASSED", "FAILED"]` for a QA result or `["OKAY", "NOT OKAY"]` for a peer review. The producing stage is told to pick one with `lanes artifact status --ticket <ID> <name> <STATUS>` (any case; anything not in the list is rejected) and to update it if the outcome changes. Statuses are kept in `tickets/<ID>/status.toml`.
+- **Statuses:** `statuses` lists the one-word outcomes an artifact can have, e.g. `["PASSED", "FAILED"]` for a QA result or `["OKAY", "NOT OKAY"]` for a peer review. The producing stage is told to pick one with `lanes artifact status --ticket <ID> <name> <STATUS>` (any case; anything not in the list is rejected) and to update it if the outcome changes. Statuses are kept in `tickets/<ID>/status.toml`. `good` and `bad` pick which of the words show green and red; each must be one of `statuses`.
 
 ### In the app
 
 The ticket panel shows a one-line summary (e.g. "Inputs 2/3 · Outputs 0/1") and flags missing required inputs and outputs.
 
-**Status on cards.** Each board card has **▸ Status 2/4**, which opens a list of the ticket's artifacts that have `statuses`, in column order, with the word its stage set (e.g. "QA PASSED", "Dev MERGED") or "not set". A row is named after its stage, or "stage · artifact" when a stage has more than one status. Common words are coloured: DONE, PASSED, MERGED, OKAY and APPROVED green; FAILED, NOT OKAY, BLOCKED and CHANGES red; anything else blue. Clicking a row opens the ticket on its **Artifacts** tab with that artifact expanded, outlined and scrolled into view. Every card starts closed, and Lanes remembers which ones you leave open (in `ui.toml`).
+**Status on cards.** Each board card has **▸ Status 2/4**, which opens a list of the ticket's artifacts that have `statuses`, in column order, with the word its stage set (e.g. "QA PASSED", "Dev MERGED") or "not set". A row is named after its stage, or "stage · artifact" when a stage has more than one status. Only artifacts that matter to the ticket's current column are listed (see the column key `artifacts`). Words in the artifact's `good` list are green and in its `bad` list red. Words it doesn't classify fall back to Lanes' built-in list: DONE, PASSED, MERGED, OK/OKAY, APPROVED, READY, COMPLETE green; FAILED, NOT OK/NOT OKAY, BLOCKED, REJECTED, CHANGES, BROKEN red; anything else blue. Clicking a row opens the ticket on its **Artifacts** tab with that artifact expanded, outlined and scrolled into view. Every card starts closed, and Lanes remembers which ones you leave open (in `ui.toml`).
 
 The **Artifacts** tab shows the artifacts in full, grouped into **Inputs** (consumed by the current column), **Outputs** (produced by it; missing required ones are highlighted) and a collapsed **Other**.
 
@@ -156,6 +158,7 @@ permission_mode = "plan"
 | `handoff` | Template for the message the **Request handoff** button sends, asking the session to write its outputs. |
 | `cleanup` | Command run during **Finish & clean up** in this stage's session folder. |
 | `done` | `true` marks the column where tickets are finished: their panel offers **Finish & clean up** (automatically on arrival with `cleanup_on_done`), and `lanes spend` counts them as finished. Several columns can set it. If none does, the last column is the done column, so columns after Done (a sandbox, say) need one column marked `done`. |
+| `artifacts` | The artifacts that matter to tickets in this column, besides the ones it consumes and produces, e.g. `["research"]`. Others are hidden from its cards' **Status** list and the **Other** group of the Artifacts tab, so separate workflows on one board (an R&D column, a peer-review column, a main pipeline) don't show each other's artifacts. Unset: every artifact shows. |
 | `[[columns.actions]]` | Action buttons shown on tickets in this column. |
 
 Model, effort, permission mode and extra arguments are passed again on every launch, including resumes. The prompt is fixed when a session is created: editing a column's prompt affects new sessions only.
