@@ -42,7 +42,7 @@ GitHub MCP server), use them to read work items.
   buttons (`label`, `command`, optional `cwd`).
 - `start` (in `[defaults]` or per column): `"wait"` (default) gives a new session the ticket brief as context and
   waits for the user's first message; `"prompt"` sends the brief as the first message so the agent starts at once.
-- `[artifacts.<name>]` has `type = "file"`, `"text"` or `"html"`, a `description`, optional `inline = true` (markdown files only), and optional `statuses = ["PASSED", "FAILED"]`: the one-word outcomes its stage picks from, shown in the ticket's Status summary. HTML artifacts are self-contained pages the user opens in their browser.
+- `[artifacts.<name>]` has `type = "file"`, `"text"` or `"html"`, a `description`, optional `inline = true` (markdown files only), and optional `statuses = ["PASSED", "FAILED"]`: the one-word outcomes its stage picks from, shown in the Status list on each board card. The producing stage's prompt tells its agent to set one with `artifact status`; sessions started before `statuses` was added don't have that instruction, so tell the user to ask them or set it with the command. Prefer words Lanes colours: DONE, PASSED, MERGED, OKAY, APPROVED (green) and FAILED, NOT OKAY, BLOCKED, CHANGES (red); others show blue. HTML artifacts are self-contained pages the user opens in their browser.
 - `[defaults]` holds board-wide settings, e.g. `model`, `effort`, `start`, `terminal` (`"embedded"` or `"external"`),
   `pr_provider` (`"github"` or `"none"`, where PR status on cards comes from); `[[actions]]` are buttons on every ticket.
 - Agents: `[defaults] agent` (`"claude"` or `"opencode"`) runs new sessions; `[defaults] agents = ["opencode"]` lists others a

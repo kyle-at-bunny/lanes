@@ -185,7 +185,8 @@ pub fn board_summary(home: &LanesHome) -> Result<()> {
     let _ = writeln!(out, "\nAgents: {} (default first; tickets can pick another before their first session)", agents.join(", "));
     out.push_str("\nArtifacts:\n");
     for (name, def) in &config.artifacts {
-        let _ = writeln!(out, "- {name} ({:?}): {}", def.kind, def.description);
+        let statuses = if def.statuses.is_empty() { String::new() } else { format!(" [statuses: {}]", def.statuses.join(", ")) };
+        let _ = writeln!(out, "- {name} ({:?}): {}{statuses}", def.kind, def.description);
     }
     println!("{out}");
     Ok(())
