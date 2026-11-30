@@ -32,10 +32,11 @@ Lanes is a task manager, not an autopilot. You decide when a ticket moves. Every
 
 - **One session per ticket per stage.** Each column has its own prompt template, working directory, model and permission mode. Sessions resume by ID when a ticket comes back. **Request handoff** asks a running session to write its stage outputs, and **Suspend** stops it so you can resume it later.
 - **Explicit hand-offs.** Columns declare the artifacts they `consume` and `produce`: a markdown file, a short piece of text, or an HTML page (mockups, reports) that opens in your browser. Each new session gets the ticket brief and its inputs as context and waits for your first message (or starts straight away with `start = "prompt"`). Lanes warns you if you move a ticket on before its outputs exist.
-- **Artifacts tab.** A stage's inputs and outputs, who wrote each one and when, markdown rendering, inline editing of text artifacts, clickable PR links and repo folders, and PR state, CI results, review decision and unresolved comments via `gh`, shown next to each link and under the ticket header, where each PR has a copy-link button (with a card badge like "1 PR · 1 open · changes requested · 2 unresolved"). Collapse a long artifact such as the plan to its header with ▾; Lanes remembers which artifacts you keep collapsed. Artifacts can also carry a one-word status picked by their stage from a list you define (e.g. PASSED / FAILED), shown in a collapsible **Status** list on each card; click a row to jump to that artifact.
+- **Artifacts tab.** A stage's inputs and outputs, who wrote each one and when, markdown rendering, inline editing of text artifacts, clickable PR links and repo folders, and PR state, CI results, review decision and unresolved comments via `gh`, shown next to each link and under the ticket header, where each PR has a copy-link button (with a card badge like "1 PR · 1 open · changes requested · 2 unresolved"). Collapse a long artifact such as the plan to its header with ▾; Lanes remembers which artifacts you keep collapsed. Artifacts can also carry a one-word status picked by their stage from a list you define (e.g. PASSED / FAILED, with your own choice of which are green and red), shown in a collapsible **Status** list on each card; click a row to jump to that artifact.
 - **Embedded terminal.** Each `claude` session runs in a GPU-rendered terminal backed by a pseudo-terminal (ConPTY on Windows) and `alacritty_terminal`, with selection, scrollback and bracketed paste. If you'd rather use an external terminal (Windows Terminal tabs on Windows), set `terminal = "external"`.
 - **Live status at a glance.** Cards show whether a session is working, needs input or is waiting on you, plus its context-window usage. The top bar tracks your 5-hour and weekly plan limits.
-- **Board assistant.** A dedicated Claude session that can operate the board for you: create and move tickets, add a column, rewrite a stage's prompt. Config changes hot-reload.
+- **Board assistant.** A dedicated Claude session that can operate the board for you: create and move tickets, add a column, rewrite a stage's prompt, set up statuses or split the board into separate workflows. Config changes hot-reload.
+- **Per-ticket choices.** Before a ticket's first session you can pick its coding agent (when the board offers more than one) and turn on lean, token-saving sessions for just that ticket.
 - **Works with any tracker.** Link a ticket to its Jira, Azure DevOps, GitHub, GitLab or Linear work item (or anything with a URL). The key appears as a link on the card and the URL is passed to Claude. To import work items, give the board assistant your tracker's MCP server and ask it. Lanes holds no tracker credentials.
 - **Editable tickets.** The ticket panel shows the full description, scrolling when it's long, with **Edit description** to change it in place.
 - **Resizable ticket panel.** Drag the divider, or switch between a wide and a narrow panel. Drag the line under the ticket details to give the session more height.
@@ -120,6 +121,9 @@ Plan → Dev → Review → QA is only the starter board. The columns are whatev
 - **Any stages, in any order.** Rename, add, remove or reorder columns, and run as many or as few as you like. A column with a `cwd` gets a Claude session per ticket; one without (like Backlog or Done) is a plain holding lane.
 - **Your own hand-offs.** Define any artifacts you want stages to pass along, e.g. `spec`, `security_notes` or `release_notes`, and say which columns produce and consume them.
 - **Per-stage behaviour.** Each column sets its own prompt, folder, model, effort, permission mode, whether Claude starts straight away, and its own action buttons and cleanup command.
+- **Several workflows on one board.** Give each column an `artifacts` list and a ticket only sees its own workflow's artifacts, on its card and in the ticket panel. An R&D column, a column for reviewing other people's PRs and a Backlog → Dev → Review → QA → Done pipeline can share one board without mixing.
+- **A finish line anywhere.** Mark the column where tickets are finished with `done = true` (it offers **Finish & clean up**), so columns after it, like a sandbox, aren't treated as done.
+- **Outcomes at a glance.** Give an artifact `statuses` (e.g. PASSED / FAILED) and its stage sets one; `good` and `bad` choose which show green and red on the card.
 
 For example, a lighter board for small changes:
 
@@ -151,7 +155,31 @@ model = "sonnet"
 [[columns]]
 id = "shipped"
 title = "Shipped"
+done = true
 ```
+
+To give `spec` a status and add a separate R&D workflow to the same board, extend it like this:
+
+```toml
+[artifacts.spec]               # the same artifact as above, with statuses added
+type = "file"
+description = "What to build and how we'll know it works."
+statuses = ["READY", "NEEDS WORK"]
+good = ["READY"]
+bad = ["NEEDS WORK"]
+
+[artifacts.research]
+type = "file"
+
+[[columns]]
+id = "rnd"
+title = "R&D"
+cwd = "~/projects/sandbox"
+produces = ["research"]
+artifacts = []                 # only its own research, nothing from the main pipeline
+```
+
+The main pipeline's columns (Inbox, Spec, Build & ship, Shipped) then each get `artifacts = ["spec"]`, so they don't show `research`.
 
 You can also ask the [board assistant](#board-assistant) to make these changes for you, and the board reloads as soon as `board.toml` is saved.
 
@@ -176,6 +204,8 @@ model = "opus"
 ```
 
 See [docs/configuration.md](docs/configuration.md) for every option, including:
+- artifact `statuses` and their colours, per-column `artifacts` lists and `done` columns;
+- agents (`agent`, `agents`, `[agents.<name>] path`) and token spend (`[spend]`);
 - prompt template variables;
 - action buttons and cleanup commands;
 - work item links, themes and terminal settings.
@@ -189,8 +219,10 @@ Click **Assistant** to open a Claude session that runs in your board folder and 
 > *"Create tickets for the three bugs in this list and put the login one straight into Plan."*
 > *"Add a Security review column between Review and QA that consumes the branch and produces security_notes."*
 > *"Make the Dev prompt insist on writing tests before code."*
+> *"Give QA a PASSED / FAILED status and Peer Review an OKAY / NOT OKAY one, with failures in red."*
+> *"Split the board into my R&D column, my peer-review column and the main workflow, so they don't show each other's artifacts."*
 
-It runs the [`lanes` CLI](docs/cli.md) (pre-approved) and edits `board.toml` and prompts. Those edits still ask for your approval, and invalid configs are rejected without disturbing the running board.
+It runs the [`lanes` CLI](docs/cli.md) (pre-approved) and edits `board.toml` and prompts. Those edits still ask for your approval, and invalid configs are rejected without disturbing the running board. Its built-in reference covers every option and includes step-by-step recipes for statuses and for several workflows on one board, so it knows, for example, to give every column of a pipeline the same `artifacts` list and not to guess statuses for tickets that are already under way.
 
 The assistant keeps one conversation and resumes it each time you open it. **Reset** (in its panel) drops that conversation so the next one starts fresh.
 
