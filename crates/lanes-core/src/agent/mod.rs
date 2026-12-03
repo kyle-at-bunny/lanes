@@ -129,6 +129,11 @@ pub trait AgentCli: Sync {
         None
     }
 
+    /// A shell command the agent just ran, with the folder it ran in; used to record the git worktrees it creates.
+    fn shell_command<'v>(&self, _event: &'v Value) -> Option<(&'v str, &'v str)> {
+        None
+    }
+
     /// Usage the agent reported through `lanes statusline`, with the Lanes session it belongs to.
     fn parse_status_line(&self, _input: &Value) -> Option<(Uuid, StatusSnapshot)> {
         None

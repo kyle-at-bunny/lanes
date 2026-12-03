@@ -250,6 +250,8 @@ cwd = "~/projects/my-app"
 cleanup = "git worktree remove --force ../wt-{{ ticket.id }}"
 ```
 
+You don't need a `cleanup` command for worktrees a session makes itself. When a Claude session runs `git worktree add` (Bash or PowerShell), Lanes records the worktree on its ticket once `git worktree list` confirms it exists. The worktree appears on the ticket's timeline, and **Finish & clean up** lists it and runs `git worktree remove` for it after the column cleanup commands. Lanes never passes `--force`, so git refuses a worktree with uncommitted or untracked changes, and the failure is reported. The worktree's branch is always kept. A worktree whose folder came from a shell variable is matched by its new branch (`-b`); a worktree created any other way isn't recorded.
+
 ## `[spend]`
 
 Token-saving features for stage sessions, and an A/B test that measures whether they help. Most of the cost of a long session is re-reading its whole context on every turn, so these features keep stage sessions small. Each agent supports the parts it can (see [What each agent gets](#what-each-agent-gets)); `lanes config check` warns when an agent only gets the hand-off.

@@ -44,7 +44,7 @@ Lanes is a task manager, not an autopilot. You decide when a ticket moves. Every
 - **Timeline and transcripts.** See a ticket's moves, sessions, artifact writes and actions, and read any stage's conversation without reviving it.
 - **Flexible working folders.** A column's folder can be a template, e.g. one git worktree per ticket. Any ticket can override it for all stages or just one.
 - **Action buttons.** Templated one-click commands per column or board-wide, such as "Open in VS Code" or "create worktree".
-- **Finish & clean up.** Stop a finished ticket's sessions, run cleanup commands (e.g. `git worktree remove`) and archive the ticket, with a confirmation step and restore.
+- **Finish & clean up.** Stop a finished ticket's sessions, run cleanup commands (e.g. `git worktree remove`), remove the git worktrees its sessions created, and archive the ticket, with a confirmation step and restore.
 - **Session housekeeping.** The **Sessions** view lists every Claude session Lanes has created, which ticket and stage it belongs to, and whether it's running. You can stop or forget any of them, and delete tickets outright.
 - **Lives in the tray.** Closing the window keeps sessions running, and the tray icon shows when one needs you.
 - **Plain files.** The board, prompts, tickets and artifacts are TOML and markdown under `~/.lanes`, easy to inspect, version or back up.

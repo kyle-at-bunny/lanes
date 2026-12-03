@@ -120,6 +120,7 @@ fn event_label(kind: EventKind) -> &'static str {
         EventKind::ArtifactWritten => "artifact written",
         EventKind::ActionRun => "action",
         EventKind::CleanupRun => "cleanup",
+        EventKind::WorktreeAdded => "worktree",
         EventKind::Archived => "archived",
         EventKind::Restored => "restored",
     }

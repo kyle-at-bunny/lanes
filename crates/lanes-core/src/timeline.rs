@@ -16,6 +16,7 @@ pub enum EventKind {
     ArtifactWritten,
     ActionRun,
     CleanupRun,
+    WorktreeAdded,
     Archived,
     Restored,
 }

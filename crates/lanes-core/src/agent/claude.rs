@@ -71,6 +71,10 @@ impl AgentCli for Claude {
         edited_file(event)
     }
 
+    fn shell_command<'v>(&self, event: &'v Value) -> Option<(&'v str, &'v str)> {
+        shell_command(event)
+    }
+
     fn parse_status_line(&self, input: &Value) -> Option<(Uuid, StatusSnapshot)> {
         Some((session_id_of(input)?, status_snapshot(input)))
     }
@@ -174,6 +178,14 @@ fn edited_file(event: &Value) -> Option<&str> {
         return None;
     }
     event.pointer("/tool_input/file_path")?.as_str()
+}
+
+/// The command and folder of a `PostToolUse` hook for Claude's Bash or PowerShell tool.
+fn shell_command(event: &Value) -> Option<(&str, &str)> {
+    if event.get("hook_event_name")?.as_str()? != "PostToolUse" || !matches!(event.get("tool_name")?.as_str()?, "Bash" | "PowerShell") {
+        return None;
+    }
+    Some((event.pointer("/tool_input/command")?.as_str()?, event.get("cwd")?.as_str()?))
 }
 
 fn status_snapshot(input: &Value) -> StatusSnapshot {
@@ -338,6 +350,14 @@ mod tests {
         assert_eq!(edited_file(&event("Edit")), Some("C:\\b\\plan.md"));
         assert_eq!(edited_file(&event("Read")), None);
         assert_eq!(edited_file(&json!({"hook_event_name": "Stop", "tool_name": "Write"})), None);
+    }
+
+    #[test]
+    fn reports_shell_commands_with_their_folder() {
+        let event = |tool: &str| json!({"hook_event_name": "PostToolUse", "tool_name": tool, "cwd": "C:\\w", "tool_input": {"command": "git worktree add x"}});
+        assert_eq!(shell_command(&event("Bash")), Some(("git worktree add x", "C:\\w")));
+        assert_eq!(shell_command(&event("PowerShell")), Some(("git worktree add x", "C:\\w")));
+        assert_eq!(shell_command(&event("Write")), None);
     }
 
     #[test]

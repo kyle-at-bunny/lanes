@@ -96,6 +96,7 @@ Lanes never deletes Claude Code's data, which lives in `~/.claude`, expires unde
 - **The inventory** (`lanes-core/src/sessions.rs`) gathers every session Lanes created. It combines ticket session records (on the board and archived), the assistant's `assistant.toml`, and the per-session settings files in `state/`, which Lanes writes for every launch. A session found only through a settings file is *unlinked*.
 - **Forgetting** a session removes its `state/` files and its link from the ticket or `assistant.toml`. The next start in that stage creates a new session.
 - **Deleting a ticket** stops its sessions, then removes the ticket folder and its sessions' state files.
+- **Worktrees** (`lanes-core/src/worktrees.rs`): the `PostToolUse` hook passes each Bash/PowerShell command to `worktrees::record_from_command`. The command is parsed for `git [-C <dir>] worktree add <path> [-b <branch>]`, following `cd` between commands. A worktree is appended to the ticket's `worktrees.jsonl` (and the timeline) only when `git worktree list --porcelain` in that repository shows it, matched by folder, or by branch when the folder was a variable. **Finish & clean up** runs `git -C <main worktree> worktree remove <path>` for each recorded worktree that still exists. It never passes `--force` and never deletes a branch.
 
 ## Window lifecycle
 

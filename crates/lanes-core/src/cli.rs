@@ -127,6 +127,7 @@ fn record_hook(home: &LanesHome, kind: AgentKind) -> Result<()> {
     let input = read_stdin_json()?;
     let agent = agent::get(kind);
     record_artifact_edit(home, agent.edited_file(&input))?;
+    record_worktrees(home, agent.shell_command(&input))?;
     if agent.is_compaction_start(&input) {
         print_compaction_reminder(home)?;
     }
@@ -157,6 +158,15 @@ fn record_artifact_edit(home: &LanesHome, edited: Option<&str>) -> Result<()> {
     let column = std::env::var(COLUMN_ENV).ok();
     ArtifactStore::new(home, &config, &ticket).record_file_write(Path::new(path), column.as_deref())?;
     Ok(())
+}
+
+/// Records git worktrees a ticket's session created, so cleanup can remove them.
+fn record_worktrees(home: &LanesHome, command: Option<(&str, &str)>) -> Result<()> {
+    let (Some((command, cwd)), Ok(ticket)) = (command, std::env::var(TICKET_ENV)) else {
+        return Ok(());
+    };
+    let column = std::env::var(COLUMN_ENV).ok();
+    crate::worktrees::record_from_command(home, &ticket, column.as_deref(), command, Path::new(cwd))
 }
 
 fn status_line(home: &LanesHome, kind: AgentKind) -> Result<()> {

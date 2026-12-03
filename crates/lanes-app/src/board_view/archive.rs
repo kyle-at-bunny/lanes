@@ -172,6 +172,10 @@ fn describe_plan(plan: &CleanupPlan) -> Vec<AnyElement> {
     let files = plural(plan.state_files.len(), "Lanes state file", "Lanes state files");
     lines.push(format!("• stop the ticket's running sessions ({sessions} recorded) and remove {files}"));
     lines.extend(plan.commands.iter().map(|c| format!("• run {}: {}", c.label, c.command)));
+    lines.extend(plan.worktrees.iter().map(|w| {
+        let branch = w.branch.as_deref().map(|b| format!(" (branch {b} is kept)")).unwrap_or_default();
+        format!("• remove the git worktree {}{branch}, unless it has uncommitted changes", w.path.display())
+    }));
     lines.push("• move the ticket to the archive (artifacts and timeline are kept; you can restore it)".into());
     if !plan.session_ids.is_empty() {
         lines.push(format!("• leave {}'s own session data alone (it expires under its own retention setting)", plan.agent_names));
