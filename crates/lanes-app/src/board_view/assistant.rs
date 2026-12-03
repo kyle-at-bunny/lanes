@@ -46,8 +46,26 @@ impl LanesApp {
         self.show_assistant = !self.show_assistant;
         if self.show_assistant {
             self.ensure_assistant(window, cx);
+            self.check_assistant_prompt();
         }
         cx.notify();
+    }
+
+    fn check_assistant_prompt(&mut self) {
+        self.assistant_outdated = assistant::prompt_outdated(&self.board.home, &self.board.lanes_exe);
+    }
+
+    fn render_outdated_notice(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
+        if !self.assistant_outdated || self.assistant_reset_confirm {
+            return None;
+        }
+        let text = "This conversation started with an older version of the assistant's instructions (Lanes was updated, or prompts/assistant.md changed). \
+                    Reset to start one that knows the current features.";
+        Some(
+            h_flex().flex_wrap().gap_2().p_2().rounded_md().bg(cx.theme().warning.opacity(0.15)).text_xs().child(div().flex_1().min_w(px(160.)).child(text)).child(
+                Button::new("assistant-outdated-reset").label("Reset…").warning().xsmall().on_click(cx.listener(|this, _, _, cx| this.request_assistant_reset(cx))),
+            ),
+        )
     }
 
     fn ensure_assistant(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -114,6 +132,7 @@ impl LanesApp {
                     .text_color(theme.muted_foreground)
                     .child("Ask it to create, move or edit tickets, add or change columns, or rewrite a column's prompt. Board edits reload automatically."),
             )
+            .when_some(self.render_outdated_notice(cx), |this, notice| this.child(notice))
             .when_some(self.render_assistant_reset_confirm(cx), |this, confirm| this.child(confirm));
         let body = match (&self.assistant, exited) {
             (Some(terminal), false) => div().flex_1().min_h_0().p_1().child(terminal.clone()).into_any_element(),
@@ -124,6 +143,7 @@ impl LanesApp {
                 .justify_center()
                 .child(Button::new("assistant-start").label("Start assistant").primary().small().on_click(cx.listener(|this, _, window, cx| {
                     this.ensure_assistant(window, cx);
+                    this.check_assistant_prompt();
                     cx.notify();
                 })))
                 .into_any_element(),

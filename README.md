@@ -98,7 +98,7 @@ cargo build --release -p lanes-app
 3. **Start working.** Drag the card to **Plan / Arch**, open it, and click **Start session**. A Claude session starts in that column's folder with the planning prompt and your ticket. Work with it until `plan.md` is written.
 4. **Move it on.** Drag the card to **Dev** and click **Start session** again. A *new* session starts, seeded with the plan. Move the card back to Plan later and **Resume session** brings back the original planning conversation.
 
-Moving a card never starts a session by itself. Sessions only start or resume when you click the button on the ticket.
+Moving a card doesn't start a session by itself unless you've made that column automated (see [Automated columns](docs/configuration.md#automated-columns)): then its session starts as soon as a ticket arrives, and can move the ticket on when its outputs are written.
 
 ## How it works
 
@@ -112,6 +112,7 @@ Backlog ──► Plan / Arch ──► Dev ──► Review ──► QA ──
 - **Coming back** to a column and clicking **Resume session** runs `claude --resume <uuid>`. If any of the column's inputs changed since that session last ran, Lanes types a short re-entry note listing them into the input box, for you to edit and send.
 - **Sessions write their outputs** to the paths Lanes gives them (file artifacts) or with `lanes artifact set` (text artifacts). Later stages only ever see those artifacts.
 - **Status comes from Claude Code** through per-session hooks and a status line, injected with `--settings`, so your own Claude settings are untouched.
+- **Automated columns** use the same signals: when a session in an `auto_handoff` column finishes a turn with its outputs written, Lanes moves the ticket on, routed by the outputs' statuses, and an `auto_start` column starts its session when the ticket arrives.
 
 See [docs/architecture.md](docs/architecture.md) for the details.
 
@@ -125,6 +126,7 @@ Plan → Dev → Review → QA is only the starter board. The columns are whatev
 - **Several workflows on one board.** Give each column an `artifacts` list and a ticket only sees its own workflow's artifacts, on its card and in the ticket panel. An R&D column, a column for reviewing other people's PRs and a Backlog → Dev → Review → QA → Done pipeline can share one board without mixing.
 - **A finish line anywhere.** Mark the column where tickets are finished with `done = true` (it offers **Finish & clean up**), so columns after it, like a sandbox, aren't treated as done.
 - **Outcomes at a glance.** Give an artifact `statuses` (e.g. PASSED / FAILED) and its stage sets one; `good` and `bad` choose which show green and red on the card.
+- **Stages that run themselves.** `auto_start`, `auto_handoff` and `route` turn a run of columns into a pipeline, e.g. a review column that runs a `/code-review` skill and sends NOT OKAY back to Dev, with your own columns left as checkpoints.
 
 For example, a lighter board for small changes:
 
@@ -206,6 +208,7 @@ model = "opus"
 
 See [docs/configuration.md](docs/configuration.md) for every option, including:
 - artifact `statuses` and their colours, per-column `artifacts` lists and `done` columns;
+- automated columns (`message`, `auto_start`, `auto_handoff`, `route`, `max_loops`);
 - agents (`agent`, `agents`, `[agents.<name>] path`) and token spend (`[spend]`);
 - prompt template variables;
 - action buttons and cleanup commands;
@@ -222,10 +225,11 @@ Click **Assistant** to open a Claude session that runs in your board folder and 
 > *"Make the Dev prompt insist on writing tests before code."*
 > *"Give QA a PASSED / FAILED status and Peer Review an OKAY / NOT OKAY one, with failures in red."*
 > *"Split the board into my R&D column, my peer-review column and the main workflow, so they don't show each other's artifacts."*
+> *"Make Review run by itself with my code-review skill, and send anything NOT OKAY back to Dev."*
 
-It runs the [`lanes` CLI](docs/cli.md) (pre-approved) and edits `board.toml` and prompts. Those edits still ask for your approval, and invalid configs are rejected without disturbing the running board. Its built-in reference covers every option and includes step-by-step recipes for statuses and for several workflows on one board, so it knows, for example, to give every column of a pipeline the same `artifacts` list and not to guess statuses for tickets that are already under way.
+It runs the [`lanes` CLI](docs/cli.md) (pre-approved) and edits `board.toml` and prompts. Those edits still ask for your approval, and invalid configs are rejected without disturbing the running board. Its built-in reference covers every option and includes step-by-step recipes for statuses, several workflows on one board and automated workflows. So it knows, for example, to give every column of a pipeline the same `artifacts` list, not to guess statuses for tickets that are already under way, and what an automated column can't do unattended. It also knows the app's buttons and panels, so it can tell you where to click for things it can't do itself.
 
-The assistant keeps one conversation and resumes it each time you open it. **Reset** (in its panel) drops that conversation so the next one starts fresh.
+The assistant keeps one conversation and resumes it each time you open it. **Reset** (in its panel) drops that conversation so the next one starts fresh. Its built-in reference is fixed when a conversation starts. When a newer one is available (after upgrading Lanes, or editing `prompts/assistant.md`), the panel says so, with a **Reset…** button.
 
 ## Cleaning up sessions
 

@@ -94,7 +94,7 @@ The app watches `board.toml`'s modification time. When it changes, the file is p
 The board assistant is a regular Claude session with:
 - a prompt in two parts:
   - the user's editable `prompts/assistant.md` (role and house rules);
-  - a built-in reference of the CLI, the config format and how to import work items with tracker tools, compiled into Lanes so it always matches the installed version;
+  - a built-in reference: the CLI, the config format, recipes (statuses, several workflows, automated workflows), importing work items with tracker tools, and what the user does in the app. It is compiled into Lanes, so a new conversation always gets the installed version's reference; a resumed one keeps the prompt it started with. `assistant.toml` records a hash of that prompt, and the panel offers **Reset** when a new conversation would get a different one;
 - the board folder as its working directory;
 - `--allowedTools "Bash(<lanes> --home <board>:*)"`, so it can run the CLI without prompting. Its file edits still go through Claude Code's normal approval.
 

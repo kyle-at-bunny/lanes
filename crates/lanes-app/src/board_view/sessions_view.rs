@@ -99,6 +99,7 @@ impl LanesApp {
 
     fn confirm_assistant_reset(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.assistant_reset_confirm = false;
+        self.assistant_outdated = false;
         self.stop_assistant(cx);
         match sessions::reset_assistant(&self.board.home) {
             Ok(_) => window.push_notification(Notification::success("Assistant reset; it starts a fresh conversation"), cx),

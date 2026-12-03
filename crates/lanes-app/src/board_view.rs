@@ -165,6 +165,8 @@ pub struct LanesApp {
     unreadable_tickets: Vec<String>,
     assistant: Option<Entity<TerminalView>>,
     show_assistant: bool,
+    /// The assistant's conversation started with an older prompt than a new one would get.
+    assistant_outdated: bool,
     config_mtime: Option<std::time::SystemTime>,
     folder_edit: Option<folders::FolderEdit>,
     show_sessions: bool,
@@ -221,6 +223,7 @@ impl LanesApp {
             unreadable_tickets: Vec::new(),
             assistant: None,
             show_assistant: false,
+            assistant_outdated: false,
             config_mtime: None,
             folder_edit: None,
             show_sessions: false,

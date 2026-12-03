@@ -13,7 +13,7 @@ Everything else is a capability (`Capabilities`). When one is missing, Lanes deg
 | Capability | Used for | Without it |
 | --- | --- | --- |
 | `system_prompt` | Appending the stage prompt (and, with `start = "wait"`, the brief) to the system prompt | The stage prompt and brief go in the first message. With `start = "wait"` it is typed into the input box unsent (embedded terminal only), so the agent still waits |
-| `live_state` | Working / needs input / your turn on cards, attention toasts, the quit check | Cards show **running** while the terminal is open |
+| `live_state` | Working / needs input / your turn on cards, attention toasts, the quit check, and auto handoff (which acts when a turn ends) | Cards show **running** while the terminal is open, and `auto_handoff` columns never move its tickets on |
 | `usage` | "ctx N%" on cards and the 5h / 7d plan meters | Not shown |
 | `transcript` | The Transcript tab and session sizes in the Sessions view | The tab says transcripts aren't available |
 | `context_limit` | Lean tickets' context cap: honour `LaunchRequest::max_context` | Lean sessions aren't capped |
@@ -28,7 +28,7 @@ Everything else is a capability (`Capabilities`). When one is missing, Lanes deg
 - `launch_args(request)`: the arguments for a new or resumed session. `LaunchRequest` carries:
   - the agent's session id and whether this is a resume;
   - the system prompt file (new sessions only);
-  - an initial message (the brief, or a re-entry note);
+  - an initial message (the brief, the column's `message`, or a re-entry note);
   - `model`, `effort`, `permission_mode` and `extra_args`.
   - `max_context`, set for lean tickets under `[spend]`: compact the conversation at that many tokens (Claude Code's `--autocompact`).
 

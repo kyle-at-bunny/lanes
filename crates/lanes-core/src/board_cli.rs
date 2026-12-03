@@ -15,12 +15,14 @@ use crate::workdir;
 pub enum TicketAction {
     /// List tickets on the board.
     List {
+        /// Only tickets in this column (its id).
         #[arg(long)]
         column: Option<String>,
+        /// Print full ticket records as JSON.
         #[arg(long)]
         json: bool,
     },
-    /// Show one ticket: details, sessions and artifacts.
+    /// Show one ticket: details, sessions, working folders, artifacts with their statuses, and why auto handoff stopped, if it did.
     Show { id: String },
     /// Create a ticket (in the first column unless --column is given).
     Create {
@@ -34,17 +36,18 @@ pub enum TicketAction {
         #[command(flatten)]
         settings: SettingsArgs,
     },
-    /// Move a ticket to another column (to the bottom, or before --before). Refuses when required outputs are missing unless --force.
+    /// Move a ticket to another column (to the bottom, or before --before). Refuses when required outputs are missing unless --force. Starts the session only in an auto_start column, while the app runs.
     Move {
         id: String,
         column: String,
+        /// Move it even though its current column's required outputs are missing.
         #[arg(long)]
         force: bool,
         /// Place it just before this ticket in the column; also reorders within the ticket's own column.
         #[arg(long)]
         before: Option<String>,
     },
-    /// Change a ticket's title, description or working folders.
+    /// Change a ticket's title, description, work item link, working folders, agent or lean choice.
     Edit {
         id: String,
         #[arg(long)]

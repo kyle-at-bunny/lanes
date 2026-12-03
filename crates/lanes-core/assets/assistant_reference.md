@@ -1,9 +1,9 @@
 # Lanes reference (built in; always matches this version of Lanes)
 
 ## Board commands (pre-approved; run them with Bash)
-- `{{ lanes }} board` summarises columns, their settings, artifacts, the agents tickets can use and ticket counts. Start here.
+- `{{ lanes }} board` summarises columns, their settings (including each column's automation), artifacts, the agents tickets can use and ticket counts. Start here.
 - `{{ lanes }} ticket list [--column <id>] [--json]`
-- `{{ lanes }} ticket show <id>` (includes the ticket's agent)
+- `{{ lanes }} ticket show <id>` (includes the ticket's agent, its outputs with their statuses, and why auto handoff stopped, if it did)
 - `{{ lanes }} ticket create "<title>" [--id <ID>] [--description "<text>"] [--column <id>] [--link <work item URL>] [--link-key <KEY>] [--cwd <folder>] [--column-cwd <column>=<folder>] [--agent <name>] [--lean]`
 - `{{ lanes }} ticket edit <id> [--title "<t>"] [--description "<d>"] [--link <work item URL>] [--link-key <KEY>] [--cwd <folder>] [--column-cwd <column>=<folder>] [--agent <name>] [--lean [true|false]]`
   An empty value clears `--link`, `--cwd` or a `--column-cwd` entry. Folder changes apply to new sessions only.
@@ -13,11 +13,46 @@
   the ticket in Lanes and clicks Start session. Moves land at the bottom of the column; `--before` places the
   ticket just before another one, and with the ticket's own column it just reorders.
 - `{{ lanes }} artifact get --ticket <id> <name>` / `artifact set --ticket <id> <name> "<value>"` /
-  `artifact status --ticket <id> <name> [WORD]` (sets or prints its one-word status, from the artifact's `statuses`)
-- `{{ lanes }} config check` validates board.toml and the prompt files it references.
+  `artifact status --ticket <id> <name> [WORD]` (sets or prints its one-word status, from the artifact's `statuses`).
+  `artifact set` with `-` (or no value) reads the value from stdin, for multi-line content.
+  Setting an artifact or status yourself never moves a ticket: auto handoff acts only when a session finishes a turn,
+  so after a stop, move the ticket with `ticket move` (with the user's agreement) or have its session continue.
+- `{{ lanes }} config check` validates board.toml and the prompt files it references, and warns about settings that won't
+  work as intended (e.g. automation with OpenCode or external terminals, unattended columns without a `permission_mode`).
 - `{{ lanes }} spend [--ticket <id>]` shows token spend per ticket and stage, and compares the `[spend]` A/B arms.
 - `{{ lanes }} config docs` prints the full configuration reference; `{{ lanes }} config schema` prints the JSON Schema
   for board.toml (every key, its type, default and meaning). Read them before any config edit you are unsure about.
+  `config schema --write` saves `board.schema.json` next to board.toml and points board.toml at it, so editors complete keys.
+
+## What the user does in the app
+You can't click in Lanes, so when the user asks how to do something there, point them to it:
+- **New ticket** (top bar); drag a card onto a column, or onto another card to reorder.
+- **On a ticket:**
+  - **Start / Resume session** runs the stage's session. **Request handoff** asks the session to write its outputs.
+    **Suspend** stops it, to resume later.
+  - **Hand off to a fresh session**, then **Start fresh from summary**, replaces a long session (lean / `[spend]`).
+  - **Edit description**.
+  - Action buttons from `[[actions]]` / `[[columns.actions]]`.
+  - **Finish & clean up**, in done columns: stops sessions, runs `cleanup` commands, removes the git worktrees its
+    sessions created, and archives the ticket.
+- **Ticket tabs:** Session (the terminal), Timeline (moves, sessions, artifact writes, auto handoff), Transcript (read
+  any stage's conversation without resuming it) and Artifacts (inputs and outputs, inline editing of text artifacts, PR
+  state via `gh`).
+- **Details & options dialog:** the ticket's agent and lean choice (before its first session), working folders,
+  action buttons and token spend.
+- **Top bar:**
+  - **Archive** (restore or delete archived tickets);
+  - **Sessions** (every session Lanes created; Stop, Forget, Forget all unlinked);
+  - **Assistant** (this session; **Reset** in its panel starts you fresh);
+  - **Edit board.toml**;
+  - the theme toggle;
+  - plan-limit meters.
+- **Delete** a ticket from its panel or the archive; only the user does that.
+- **Closing the window** hides Lanes to the tray, and sessions keep running. **Quit** ends them, and each stays resumable.
+
+Your instructions were fixed when this conversation started. If the user mentions a Lanes feature you don't know,
+check `{{ lanes }} config docs` and `{{ lanes }} --help`. If it's there, Lanes was updated since: tell the user that
+**Reset** in the assistant panel (which then shows a notice about it) starts a conversation with the current reference.
 
 ## Work items from a tracker
 Lanes has no built-in tracker integration. If you have tracker tools (for example a Jira, Azure DevOps, Linear or
@@ -52,8 +87,16 @@ GitHub MCP server), use them to read work items.
   - `route`: status word → column, overriding `next`, e.g. `route = { "NOT OKAY" = "dev" }`.
   - `max_loops`: automatic trips back to an earlier column before it stops for a person (default 3).
 - `[artifacts.<name>]` has `type = "file"`, `"text"` or `"html"`, a `description`, optional `inline = true` (markdown files only), and optional `statuses = ["PASSED", "FAILED"]`: the one-word outcomes its stage picks from, shown in the Status list on each board card. The producing stage's prompt tells its agent to set one with `artifact status`; sessions started before `statuses` was added don't have that instruction, so tell the user to ask them or set it with the command. Set `good = [...]` and `bad = [...]` (each a subset of `statuses`) to choose which words show green and red; unclassified words fall back to a built-in list (DONE, PASSED, MERGED, OKAY, APPROVED green; FAILED, NOT OKAY, BLOCKED, CHANGES red) and otherwise show blue. HTML artifacts are self-contained pages the user opens in their browser.
-- `[defaults]` holds board-wide settings, e.g. `model`, `effort`, `start`, `terminal` (`"embedded"` or `"external"`),
-  `pr_provider` (`"github"` or `"none"`, where PR status on cards comes from); `[[actions]]` are buttons on every ticket.
+- `[defaults]` holds board-wide settings:
+  - `model`, `effort` and `start` for every column;
+  - `terminal` (`"embedded"` or `"external"`, i.e. Windows Terminal tabs on Windows);
+  - `theme` (`"system"`, `"light"` or `"dark"`; the top-bar button changes it);
+  - `terminal_theme` (`"match"` the app, or always `"dark"`);
+  - `kickoff_inline_limit` (with `start = "prompt"`, longer briefs are passed as a file; default 6000 characters);
+  - `cleanup_on_done` (offer Finish & clean up as soon as a ticket lands in a done column);
+  - `pr_provider` (`"github"` or `"none"`, where PR status on cards comes from).
+
+  `claude_path` is an older name for `[agents.claude] path`. `[[actions]]` are buttons on every ticket.
 - Agents: `[defaults] agent` (`"claude"` or `"opencode"`) runs new sessions; `[defaults] agents = ["opencode"]` lists others a
   ticket may switch to before its first session (`ticket create/edit --agent`, or the Agent choice in the ticket's Details & options dialog). Each
   agent's executable is set once for the board in `[agents.<name>] path = "..."`; without it Lanes looks for the program on

@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::agent::{self, AgentKind, LaunchRequest};
+use crate::artifacts::content_hash;
 use crate::config::BoardConfig;
 use crate::paths::{HOME_ENV, LanesHome, portable, write_atomic};
 use crate::session::{LaunchKind, LaunchSpec, lanes_command};
@@ -22,6 +23,9 @@ struct AssistantRecord {
     agent: AgentKind,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     agent_session_id: Option<String>,
+    /// Hash of the system prompt the conversation started with, to tell when a newer one is available.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    prompt_hash: Option<String>,
 }
 
 /// The board assistant: one persistent agent session in the board folder that operates and reconfigures Lanes.
@@ -29,14 +33,18 @@ pub fn prepare(home: &LanesHome, config: &BoardConfig, lanes_exe: &Path) -> Resu
     let lanes = lanes_command(lanes_exe, home);
     let record = load_record(home);
     let kind = if record.is_some() { LaunchKind::Resume } else { LaunchKind::New };
-    let record = match record {
+    let mut record = match record {
         Some(record) => record,
         None => new_record(config.defaults.agent),
     };
     let agent = agent::get(record.agent);
     let agent_session_id = record.agent_session_id.clone().unwrap_or_else(|| record.session_id.to_string());
     let system_prompt = match kind {
-        LaunchKind::New => Some(write_system_prompt(home, &lanes)?),
+        LaunchKind::New => {
+            let prompt = render_system_prompt(home, &lanes)?;
+            record.prompt_hash = Some(content_hash(&prompt));
+            Some(write_system_prompt(home, &prompt)?)
+        }
         LaunchKind::Resume => None,
     };
     let extra_args = agent.assistant_args(&lanes);
@@ -73,7 +81,7 @@ pub fn prepare(home: &LanesHome, config: &BoardConfig, lanes_exe: &Path) -> Resu
 fn new_record(kind: AgentKind) -> AssistantRecord {
     let session_id = Uuid::new_v4();
     let agent_session_id = agent::get(kind).new_session_id(session_id);
-    AssistantRecord { session_id, agent: kind, agent_session_id: (agent_session_id != session_id.to_string()).then_some(agent_session_id) }
+    AssistantRecord { session_id, agent: kind, agent_session_id: (agent_session_id != session_id.to_string()).then_some(agent_session_id), prompt_hash: None }
 }
 
 /// Forgets the assistant's session so the next launch starts a fresh conversation.
@@ -93,7 +101,14 @@ pub fn current(home: &LanesHome) -> Option<(Uuid, AgentKind, String)> {
     load_record(home).map(|r| (r.session_id, r.agent, r.agent_session_id.unwrap_or_else(|| r.session_id.to_string())))
 }
 
-fn write_system_prompt(home: &LanesHome, lanes: &str) -> Result<std::path::PathBuf> {
+/// Whether a new conversation would get a different prompt (Lanes upgraded, or prompts/assistant.md edited); unrecorded ones count as outdated.
+pub fn prompt_outdated(home: &LanesHome, lanes_exe: &Path) -> bool {
+    let Some(record) = load_record(home) else { return false };
+    let Ok(current) = render_system_prompt(home, &lanes_command(lanes_exe, home)) else { return false };
+    record.prompt_hash.as_deref() != Some(content_hash(&current).as_str())
+}
+
+fn render_system_prompt(home: &LanesHome, lanes: &str) -> Result<String> {
     let template_path = home.resolve(PROMPT_FILE);
     if !template_path.exists() {
         write_atomic(&template_path, DEFAULT_PROMPT.as_bytes())?;
@@ -102,8 +117,12 @@ fn write_system_prompt(home: &LanesHome, lanes: &str) -> Result<std::path::PathB
     let rendered = Environment::new()
         .render_str(&template, context! { lanes => lanes, home => portable(home.root()), board_file => portable(&home.board_file()) })
         .context("rendering the assistant prompt")?;
+    Ok(rendered)
+}
+
+fn write_system_prompt(home: &LanesHome, prompt: &str) -> Result<std::path::PathBuf> {
     let path = home.state_dir().join("assistant.system.md");
-    write_atomic(&path, rendered.as_bytes())?;
+    write_atomic(&path, prompt.as_bytes())?;
     Ok(path)
 }
 
@@ -148,5 +167,32 @@ mod tests {
         assert_ne!(fresh.session_id, first.session_id);
         let customised = std::fs::read_to_string(home.state_dir().join("assistant.system.md")).unwrap();
         assert!(customised.starts_with("Custom house rules.") && customised.contains("# Lanes reference"));
+    }
+
+    #[test]
+    fn a_conversation_is_outdated_once_a_new_one_would_get_a_different_prompt() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = LanesHome::new(dir.path());
+        let config = BoardConfig::parse("[defaults]\nclaude_path = \"claude\"\n[[columns]]\nid = \"backlog\"\n").unwrap();
+        let exe = Path::new("C:/bin/lanes.exe");
+        assert!(!prompt_outdated(&home, exe), "no conversation yet");
+
+        prepare(&home, &config, exe).unwrap();
+        assert!(!prompt_outdated(&home, exe));
+        prepare(&home, &config, exe).unwrap();
+        assert!(!prompt_outdated(&home, exe), "resuming doesn't change it");
+
+        std::fs::write(home.resolve(PROMPT_FILE), "New house rules.").unwrap();
+        assert!(prompt_outdated(&home, exe), "the user's prompt changed");
+        assert!(prompt_outdated(&home, Path::new("D:/new/lanes.exe")), "the commands in it point elsewhere");
+
+        reset(&home).unwrap();
+        prepare(&home, &config, exe).unwrap();
+        assert!(!prompt_outdated(&home, exe), "a fresh conversation has the current prompt");
+
+        let record = record_file(&home);
+        let unrecorded = std::fs::read_to_string(&record).unwrap().lines().filter(|l| !l.starts_with("prompt_hash")).collect::<Vec<_>>().join("\n");
+        std::fs::write(&record, unrecorded).unwrap();
+        assert!(prompt_outdated(&home, exe), "conversations from before Lanes recorded the prompt");
     }
 }
