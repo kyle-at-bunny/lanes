@@ -18,6 +18,7 @@ Lanes reloads `board.toml` automatically when it changes. If the new file is inv
 - [`[defaults]`](#defaults)
 - [`[artifacts.<name>]`](#artifacts)
 - [`[[columns]]`](#columns)
+  - [Automated columns](#automated-columns)
 - [Prompt templates](#prompt-templates)
 - [Agents](#agents)
 - [Actions and cleanup commands](#actions-and-cleanup-commands)
@@ -159,9 +160,38 @@ permission_mode = "plan"
 | `cleanup` | Command run during **Finish & clean up** in this stage's session folder. |
 | `done` | `true` marks the column where tickets are finished: their panel offers **Finish & clean up** (automatically on arrival with `cleanup_on_done`), and `lanes spend` counts them as finished. Several columns can set it. If none does, the last column is the done column, so columns after Done (a sandbox, say) need one column marked `done`. |
 | `artifacts` | The artifacts that matter to tickets in this column, besides the ones it consumes and produces, e.g. `["research"]`. Others are hidden from its cards' **Status** list and the **Other** group of the Artifacts tab, so separate workflows on one board (an R&D column, a peer-review column, a main pipeline) don't show each other's artifacts. Unset: every artifact shows. |
+| `message` | Template for a new session's first message, instead of the ticket brief (which then goes in the system prompt). Use it to run a skill or slash command: `"/code-review {{ artifacts.branch }}"`. In wait columns it is typed in unsent; otherwise it is sent. See [Automated columns](#automated-columns). |
+| `auto_start` | `true` starts the session as soon as a ticket arrives, whether you, the assistant or the CLI moved it. Implies `start = "prompt"`, and re-entry messages are sent rather than drafted. |
+| `auto_handoff` | `true` moves the ticket on by itself when the session finishes a turn with its outputs written. See [Automated columns](#automated-columns). |
+| `next` | Where auto handoff sends tickets; defaults to the column to the right. |
+| `route` | Status word → column, overriding `next`, e.g. `{ "NOT OKAY" = "dev" }`. Each word must be a status of something the column produces. |
+| `max_loops` | How many times auto handoff may send a ticket back to an earlier column before stopping for a person (default 3). A move you make yourself resets the count. |
 | `[[columns.actions]]` | Action buttons shown on tickets in this column. |
 
 Model, effort, permission mode and extra arguments are passed again on every launch, including resumes. The prompt is fixed when a session is created: editing a column's prompt affects new sessions only.
+
+### Automated columns
+
+`auto_start` and `auto_handoff` turn a run of columns into a workflow that runs by itself, with people stepping in only where a column leaves them off:
+
+```toml
+[[columns]]
+id = "review"
+cwd = "~/projects/my-app"
+consumes = ["plan", "branch"]
+produces = ["review_notes"]     # statuses = ["OKAY", "NOT OKAY"]
+message = "/code-review {{ artifacts.branch }}"
+auto_start = true
+auto_handoff = true
+route = { "NOT OKAY" = "dev" }  # OKAY goes on to the next column
+```
+
+- **Auto start.** When a ticket arrives, Lanes starts or resumes the column's session without focusing it. A new session gets `message` (or the brief) as its first message. A resumed one gets the re-entry note if its inputs changed, else `message` again (or a note to redo the stage), so a ticket coming back for another review is reviewed again.
+- **Auto handoff.** When the session finishes a turn (Claude Code's `Stop` hook), Lanes checks the outputs: every required one must exist, each with statuses must have one set during this visit, and something must have been written during this visit. If so, the ticket moves to the column the first matching `route` status names, else to `next`. If not, Lanes sends the `handoff` message once; if the next turn still ends without them, it stops, notifies you and notes why on the timeline.
+- **Loops.** A ticket sent back more than `max_loops` times in a row by auto handoff stops for you instead.
+- **What stops automation.** Permission prompts (pick a `permission_mode` that suits unattended work), sessions in external terminals that need a nudge (Lanes can't type into them), and the app not running: auto handoff happens in the app, so a session that finishes while Lanes is closed waits for you.
+- **Seeing what it does.** `lanes board` lists each column's automation, `lanes config check` warns about settings that won't work as intended (OpenCode tickets, external terminals, unattended columns without a `permission_mode`), and `lanes ticket show` says why auto handoff stopped for a ticket. The board assistant knows all of this and can set up a workflow for you.
+- **Skills.** `message` is sent as the user's message, so a skill that only runs when the user types it (such as `/steward`) runs. A skill that watches something for days never finishes its turn in the usual sense; leave `auto_handoff` off for that column.
 
 ## Working folders
 
@@ -207,13 +237,13 @@ Prompts are [minijinja](https://docs.rs/minijinja) templates. Lanes adds two gen
 
 | Variable | Available in | Value |
 | --- | --- | --- |
-| `ticket.id`, `ticket.title`, `ticket.description` | prompts, `reentry`, `handoff`, actions | The ticket |
-| `ticket.link_url`, `ticket.link_key` | prompts, `reentry`, `handoff`, actions | The linked work item's URL and key, if any (`ticket.jira_url` and `ticket.jira_key` still work) |
-| `column.id`, `column.title` | prompts, `reentry`, `handoff`, actions | The current column |
+| `ticket.id`, `ticket.title`, `ticket.description` | prompts, `message`, `reentry`, `handoff`, actions | The ticket |
+| `ticket.link_url`, `ticket.link_key` | prompts, `message`, `reentry`, `handoff`, actions | The linked work item's URL and key, if any (`ticket.jira_url` and `ticket.jira_key` still work) |
+| `column.id`, `column.title` | prompts, `message`, `reentry`, `handoff`, actions | The current column |
 | `from` | `reentry` | Title of the column the ticket came back from |
 | `changed` | `reentry` | List of input artifact names that changed |
 | `cwd` | actions, `cleanup` | The folder the command runs in |
-| `artifacts.<name>` | actions, `cleanup` | Text artifacts by value, file artifacts by path |
+| `artifacts.<name>` | prompts, `message`, `reentry`, `handoff`, actions, `cleanup` | Text artifacts by value, file artifacts by path |
 
 Example `prompts/dev.md`:
 

@@ -180,6 +180,9 @@ pub fn board_summary(home: &LanesHome) -> Result<()> {
         if !column.consumes.is_empty() || !column.produces.is_empty() {
             let _ = writeln!(out, "    consumes: {:?}  produces: {:?}", column.consumes, column.produces);
         }
+        if let Some(automation) = crate::automation::describe(&config, column) {
+            let _ = writeln!(out, "    automation: {automation}");
+        }
     }
     let agents: Vec<String> = config.agent_choices().iter().map(|kind| kind.config_name().to_string()).collect();
     let _ = writeln!(out, "\nAgents: {} (default first; tickets can pick another before their first session)", agents.join(", "));
@@ -236,7 +239,8 @@ pub fn check_config(home: &LanesHome) -> Vec<String> {
 
 /// Settings that are valid but have no effect with one of the board's agents, and agents that can't be found.
 pub fn config_warnings(config: &BoardConfig) -> Vec<String> {
-    config.agent_choices().into_iter().flat_map(|kind| agent_warnings(config, kind)).collect()
+    let agents = config.agent_choices().into_iter().flat_map(|kind| agent_warnings(config, kind));
+    agents.chain(crate::automation::warnings(config)).collect()
 }
 
 fn agent_warnings(config: &BoardConfig, kind: crate::agent::AgentKind) -> Vec<String> {
@@ -302,6 +306,9 @@ fn show_ticket(board: &Board, ticket: &Ticket) -> String {
     for (column, record) in &ticket.sessions {
         let _ = writeln!(out, "session[{}]: {} in {}", board.column_title(column), record.id, record.cwd.display());
     }
+    if let Some(reason) = crate::automation::stop_reason(&board.home, ticket) {
+        let _ = writeln!(out, "auto handoff stopped here: {reason} (move the ticket, or ask its session for the outputs)");
+    }
     for column in board.config.columns.iter().filter(|c| c.has_session()) {
         if let (Ok(Some(folder)), Some(source)) = (workdir::resolve(ticket, column), workdir::source(ticket, column)) {
             let _ = writeln!(out, "new {} sessions start in: {} ({})", column.title(), folder.display(), source.describe());
@@ -337,7 +344,13 @@ fn move_ticket(board: &Board, id: &str, column: &str, force: bool, before: Optio
     }
     let position = before.map(|other| format!(", before {other}")).unwrap_or_default();
     match changes_column {
-        true => Ok(format!("moved {id} to {}{position} (open it in Lanes to start or resume that stage's session)", board.column_title(column))),
+        true => {
+            let session = match board.starts_automatically(column) {
+                true => "Lanes starts that stage's session by itself while the app is running",
+                false => "open it in Lanes to start or resume that stage's session",
+            };
+            Ok(format!("moved {id} to {}{position} ({session})", board.column_title(column)))
+        }
         false => Ok(format!("reordered {id} in {}{}", board.column_title(column), if before.is_some() { position } else { ", to the bottom".into() })),
     }
 }

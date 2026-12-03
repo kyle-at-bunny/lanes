@@ -4,6 +4,7 @@ pub mod artifact_status;
 pub mod artifact_view;
 pub mod artifacts;
 pub mod assistant;
+pub mod automation;
 pub mod board;
 pub mod board_cli;
 pub mod cleanup;

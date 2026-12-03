@@ -65,6 +65,9 @@ pub struct Move {
     pub from: Option<String>,
     pub to: String,
     pub at: u64,
+    /// Made by auto handoff rather than a person or the CLI.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub auto: bool,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -101,12 +104,31 @@ impl Ticket {
     }
 
     pub fn move_to(&mut self, column: &str) {
+        self.record_move(column, false);
+    }
+
+    /// A move made by auto handoff, which counts towards the destination column's loop limit.
+    pub fn auto_move_to(&mut self, column: &str) {
+        self.record_move(column, true);
+    }
+
+    fn record_move(&mut self, column: &str, auto: bool) {
         if self.column == column {
             return;
         }
-        self.history.push(Move { from: Some(self.column.clone()), to: column.to_string(), at: now_unix() });
+        self.history.push(Move { from: Some(self.column.clone()), to: column.to_string(), at: now_unix(), auto });
         self.column = column.to_string();
         self.rank = None;
+    }
+
+    /// Whether the ticket arrived in its current column after `at`.
+    pub fn arrived_after(&self, at: u64) -> bool {
+        self.history.iter().rev().find(|m| m.to == self.column).is_some_and(|m| m.at > at)
+    }
+
+    /// Automatic moves since the last one a person made; auto handoff stops sending tickets back once this reaches the limit.
+    pub fn auto_moves_since_manual(&self) -> impl Iterator<Item = &Move> {
+        self.history.iter().rev().take_while(|m| m.auto)
     }
 
     /// Where the ticket sits in its column: its rank, else its creation time.
@@ -230,7 +252,7 @@ impl TicketStore {
             description: description.trim().to_string(),
             column: column.to_string(),
             created_at: now_unix(),
-            history: vec![Move { from: None, to: column.to_string(), at: now_unix() }],
+            history: vec![Move { from: None, to: column.to_string(), at: now_unix(), auto: false }],
             cwd: None,
             sessions: BTreeMap::new(),
             link: None,

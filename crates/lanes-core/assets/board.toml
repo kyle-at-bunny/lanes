@@ -82,6 +82,12 @@ cwd = "~/projects/my-app"
 prompt = "prompts/review.md"
 consumes = ["plan", "branch"]
 produces = ["review_notes"]
+# Run this stage by itself: start when a ticket arrives, open with a skill, and move on when the notes are written.
+# message = "/code-review {{ artifacts.branch }}"   # first message instead of the brief (any template)
+# auto_start = true
+# auto_handoff = true
+# route = { "NOT OKAY" = "dev" }                    # status → column; others go to `next` (default: the next column)
+# max_loops = 3                                     # automatic trips back before it stops for a person
 
 [[columns]]
 id = "qa"

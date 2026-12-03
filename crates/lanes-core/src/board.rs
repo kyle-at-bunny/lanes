@@ -4,6 +4,7 @@ use anyhow::{Context, Result};
 
 use crate::actions::{self, PreparedAction};
 use crate::artifacts::ArtifactStore;
+use crate::automation::{self, Handoff};
 use crate::config::{ActionDef, BoardConfig};
 use crate::config_schema;
 use crate::paths::LanesHome;
@@ -96,6 +97,47 @@ impl Board {
         self.place_ticket(ticket_id, None)?;
         timeline::record(&self.home, ticket_id, EventKind::Moved, format!("{from} → {}", self.column_title(to)))?;
         self.tickets.load(ticket_id)
+    }
+
+    /// What auto handoff does now that the session in the ticket's column finished a turn; None for columns without it.
+    pub fn auto_handoff(&self, ticket: &Ticket) -> Result<Option<Handoff>> {
+        automation::decide(&self.home, &self.config, ticket)
+    }
+
+    /// Moves the ticket on as auto handoff, so the move counts towards the loop limit.
+    pub fn auto_move_ticket(&self, ticket_id: &str, to: &str) -> Result<Ticket> {
+        let mut ticket = self.tickets.load(ticket_id)?;
+        let from = self.column_title(&ticket.column);
+        ticket.auto_move_to(to);
+        self.tickets.save(&ticket)?;
+        self.place_ticket(ticket_id, None)?;
+        timeline::record(&self.home, ticket_id, EventKind::Moved, format!("{from} → {} (auto handoff)", self.column_title(to)))?;
+        self.tickets.load(ticket_id)
+    }
+
+    /// The handoff message to send for a nudge, recorded so the next idle turn stops instead of asking again.
+    pub fn auto_nudge_message(&self, ticket: &Ticket) -> Result<String> {
+        let message = self.handoff_message(ticket)?;
+        automation::record_nudge(&self.home, ticket)?;
+        Ok(message)
+    }
+
+    pub fn record_auto_stop(&self, ticket: &Ticket, reason: &str) -> Result<()> {
+        automation::record_stop(&self.home, ticket, reason)
+    }
+
+    /// The message for the ticket's stage session that is still running as the ticket returns, with the entry saved.
+    pub fn reenter_running_session(&self, ticket_id: &str) -> Result<Option<String>> {
+        let mut ticket = self.tickets.load(ticket_id)?;
+        let column = ticket.column.clone();
+        let message = self.launcher().reenter_running(&mut ticket, &column)?;
+        self.tickets.save(&ticket)?;
+        Ok(message)
+    }
+
+    /// Whether tickets arriving in this column start their session by themselves.
+    pub fn starts_automatically(&self, column_id: &str) -> bool {
+        self.config.column(column_id).is_some_and(|c| c.auto_start)
     }
 
     pub fn prepare_action(&self, ticket: &Ticket, action: &ActionDef) -> Result<PreparedAction> {

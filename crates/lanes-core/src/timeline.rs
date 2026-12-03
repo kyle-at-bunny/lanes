@@ -19,6 +19,10 @@ pub enum EventKind {
     WorktreeAdded,
     Archived,
     Restored,
+    /// Auto handoff asked the session to write its missing outputs.
+    HandoffRequested,
+    /// Auto handoff left the ticket for a person.
+    AutoStopped,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]

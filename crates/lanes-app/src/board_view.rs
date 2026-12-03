@@ -30,6 +30,7 @@ mod agent_choice;
 mod archive;
 mod artifacts;
 mod assistant;
+mod automation;
 mod description;
 mod detail_split;
 mod details_dialog;
@@ -123,6 +124,8 @@ fn event_label(kind: EventKind) -> &'static str {
         EventKind::WorktreeAdded => "worktree",
         EventKind::Archived => "archived",
         EventKind::Restored => "restored",
+        EventKind::HandoffRequested => "outputs requested",
+        EventKind::AutoStopped => "auto handoff stopped",
     }
 }
 
@@ -148,6 +151,8 @@ pub struct LanesApp {
     pending_move: Option<PendingMove>,
     new_ticket: Option<NewTicketForm>,
     known_status: HashMap<Uuid, AgentStatus>,
+    /// Each session's status at the last auto handoff check, to notice turns that just ended.
+    auto_seen: HashMap<Uuid, AgentStatus>,
     detail_tab: DetailTab,
     transcript: Option<LoadedTranscript>,
     tray: Option<Tray>,
@@ -204,6 +209,7 @@ impl LanesApp {
             pending_move: None,
             new_ticket: None,
             known_status: HashMap::new(),
+            auto_seen: HashMap::new(),
             detail_tab: DetailTab::Session,
             transcript: None,
             tray: None,
@@ -354,6 +360,7 @@ impl LanesApp {
                     app.reload_tickets(window, cx);
                     app.refresh_pr_statuses(cx);
                     app.refresh_selected_spend(cx);
+                    app.run_auto_handoffs(window, cx);
                     app.announce_attention(window, cx);
                     app.update_tray_badge(cx);
                     app.reload_config_if_changed(window, cx);
@@ -370,9 +377,11 @@ impl LanesApp {
     fn reload_tickets(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         match self.board.tickets.scan() {
             Ok(scan) => {
+                let previous: HashMap<String, String> = self.tickets.iter().map(|t| (t.id.clone(), t.column.clone())).collect();
                 self.tickets = scan.tickets;
                 self.reload_statuses();
                 self.report_unreadable_tickets(scan.unreadable, window, cx);
+                self.start_arrivals(&previous, window, cx);
             }
             Err(err) => self.notify_error(&err, window, cx),
         }
@@ -484,8 +493,13 @@ impl LanesApp {
             handle.focus(window, cx);
             return;
         }
+        self.launch_session(ticket_id, true, window, cx);
+    }
+
+    /// Starts or resumes the ticket's session; `focus` is false when automation starts it, so typing elsewhere isn't interrupted.
+    fn launch_session(&mut self, ticket_id: &str, focus: bool, window: &mut Window, cx: &mut Context<Self>) {
         let result = self.board.prepare_session(ticket_id).and_then(|spec| match self.board.config.defaults.terminal {
-            TerminalMode::Embedded => self.spawn_embedded(spec, window, cx),
+            TerminalMode::Embedded => self.spawn_embedded(spec, focus, window, cx),
             TerminalMode::External => self.spawn_external(&spec),
         });
         if let Err(err) = result {
@@ -495,11 +509,13 @@ impl LanesApp {
         cx.notify();
     }
 
-    fn spawn_embedded(&mut self, spec: LaunchSpec, window: &mut Window, cx: &mut Context<Self>) -> Result<()> {
+    fn spawn_embedded(&mut self, spec: LaunchSpec, focus: bool, window: &mut Window, cx: &mut Context<Self>) -> Result<()> {
         let session = PtySession::spawn(&spec, GridSize { columns: 120, rows: 40 })?;
         let terminal = cx.new(|cx| TerminalView::new(spec.session_id, session, cx));
-        let handle = terminal.read(cx).focus_handle(cx);
-        handle.focus(window, cx);
+        if focus {
+            let handle = terminal.read(cx).focus_handle(cx);
+            handle.focus(window, cx);
+        }
         if let Some(draft) = spec.draft {
             type_draft_when_ready(terminal.clone(), draft, cx);
         }

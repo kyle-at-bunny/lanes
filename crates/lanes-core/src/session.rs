@@ -130,6 +130,9 @@ impl SessionLauncher<'_> {
     /// A new session's first message, as (sent at launch, typed in unsent). Agents without a system prompt get the
     /// instructions and brief as that message, left as a draft in wait columns so the agent doesn't start on its own.
     fn opening(&self, ticket: &Ticket, column: &ColumnDef, has_system_prompt: bool, system_prompt: &str) -> Result<(Option<String>, Option<String>)> {
+        if let Some(message) = self.prompts(ticket, column).message()?.filter(|_| has_system_prompt) {
+            return Ok(if self.can_draft(column) { (None, Some(message)) } else { (Some(message), None) });
+        }
         if has_system_prompt {
             let send = (column.start_mode(&self.config.defaults) == StartMode::Prompt).then(|| self.kickoff_argument(ticket, column)).transpose()?;
             return Ok((send, None));
@@ -152,9 +155,10 @@ impl SessionLauncher<'_> {
 
     fn new_system_prompt(&self, ticket: &Ticket, column: &ColumnDef, mode: StartMode) -> Result<String> {
         let prompts = self.prompts(ticket, column);
-        match mode {
-            StartMode::Wait => prompts.system_prompt_with_brief(),
-            StartMode::Prompt => prompts.system_prompt(),
+        match (column.message.is_some(), mode) {
+            (true, _) => prompts.system_prompt_with_brief_for_message(),
+            (false, StartMode::Wait) => prompts.system_prompt_with_brief(),
+            (false, StartMode::Prompt) => prompts.system_prompt(),
         }
     }
 
@@ -174,10 +178,12 @@ impl SessionLauncher<'_> {
 
     fn reentry_message(&self, ticket: &Ticket, column: &ColumnDef, record: &SessionRecord) -> Result<Option<String>> {
         let changed = self.changed_inputs(ticket, column, record)?;
-        if changed.is_empty() {
-            return Ok(None);
+        let prompts = self.prompts(ticket, column);
+        if !changed.is_empty() {
+            return Ok(Some(prompts.reentry(ticket.last_arrival_from(), &changed)?));
         }
-        Ok(Some(self.prompts(ticket, column).reentry(ticket.last_arrival_from(), &changed)?))
+        let rerun = column.auto_start && ticket.arrived_after(record.last_entered_at);
+        rerun.then(|| prompts.unchanged_reentry(ticket.last_arrival_from())).transpose()
     }
 
     /// Wait mode leaves a message as an editable draft; an external terminal can't be typed into, so it is sent instead.
@@ -242,7 +248,12 @@ impl SessionLauncher<'_> {
 
     /// For agents without a system prompt: the stage instructions and the brief together, by reference when long.
     fn first_message_with_instructions(&self, ticket: &Ticket, column: &ColumnDef, instructions: &str) -> Result<String> {
-        let message = format!("{}\n\n{}", instructions.trim(), self.prompts(ticket, column).kickoff()?.trim()).trim().to_string();
+        let prompts = self.prompts(ticket, column);
+        let task = match prompts.message()? {
+            Some(message) => message,
+            None => prompts.kickoff()?,
+        };
+        let message = format!("{}\n\n{}", instructions.trim(), task.trim()).trim().to_string();
         let file = self.write_session_file(ticket, column, "brief.md", &message)?;
         if message.len() <= self.config.defaults.kickoff_inline_limit {
             return Ok(message);
@@ -271,11 +282,19 @@ impl SessionLauncher<'_> {
         Ok(changed)
     }
 
+    /// For a stage session still running when its ticket comes back: the message to send it, recorded as an entry like a resume.
+    pub fn reenter_running(&self, ticket: &mut Ticket, column_id: &str) -> Result<Option<String>> {
+        let column = self.config.column(column_id).with_context(|| format!("unknown column '{column_id}'"))?;
+        let record = ticket.session(column_id).cloned().with_context(|| format!("{} has no session in '{column_id}'", ticket.id))?;
+        let message = self.reentry_message(ticket, column, &record)?;
+        self.refresh_entry(ticket, column)?;
+        timeline::record(self.home, &ticket.id, EventKind::SessionResumed, column.title())?;
+        Ok(message)
+    }
+
     fn record_entry(&self, ticket: &mut Ticket, column: &ColumnDef, spec: &LaunchSpec) -> Result<()> {
-        let store = ArtifactStore::new(self.home, self.config, &ticket.id);
-        let input_hashes = store.snapshot(column.consumed().map(|a| a.name))?;
         let now = now_unix();
-        let record = ticket.sessions.entry(column.id.clone()).or_insert_with(|| SessionRecord {
+        ticket.sessions.entry(column.id.clone()).or_insert_with(|| SessionRecord {
             id: spec.session_id,
             cwd: spec.cwd.clone(),
             created_at: now,
@@ -284,8 +303,16 @@ impl SessionLauncher<'_> {
             agent: spec.agent,
             agent_session_id: spec.agent_session_id.clone(),
         });
-        record.last_entered_at = now;
-        record.input_hashes = input_hashes;
+        self.refresh_entry(ticket, column)
+    }
+
+    /// Marks the stage's session as entered now, with the inputs it sees, so re-entry and auto handoff compare against this visit.
+    fn refresh_entry(&self, ticket: &mut Ticket, column: &ColumnDef) -> Result<()> {
+        let input_hashes = ArtifactStore::new(self.home, self.config, &ticket.id).snapshot(column.consumed().map(|a| a.name))?;
+        if let Some(record) = ticket.sessions.get_mut(&column.id) {
+            record.last_entered_at = now_unix();
+            record.input_hashes = input_hashes;
+        }
         Ok(())
     }
 
@@ -540,6 +567,51 @@ path = \"C:/oc/opencode.exe\"",
         config.spend.mode = crate::spend::SpendMode::Lean;
         let launcher = SessionLauncher { home: &home, config: &config, lanes_exe: Path::new("lanes") };
         assert!(launcher.compaction_reminder(&ticket, "dev").unwrap().unwrap().contains("# Ticket T-9: Remember me"));
+    }
+
+    #[test]
+    fn a_column_message_is_the_first_message_and_automatic_columns_resend_it_on_return() {
+        let (_dir, home, mut config) = fixture_with("");
+        let dev = config.columns.iter_mut().find(|c| c.id == "dev").unwrap();
+        dev.message = Some("/code-review {{ ticket.id }} {{ artifacts.plan }}".into());
+        let mut ticket = TicketStore::new(home.clone()).create(Some("T-11"), "Skill", "Body", "dev").unwrap();
+        let launcher = SessionLauncher { home: &home, config: &config, lanes_exe: Path::new("lanes") };
+
+        let waiting = launcher.prepare(&mut ticket, "dev").unwrap();
+        let draft = waiting.draft.unwrap();
+        assert!(draft.starts_with("/code-review T-11 ") && draft.ends_with("plan.md"), "wait columns draft it: {draft}");
+        let system = std::fs::read_to_string(home.sessions_dir("T-11").join("dev.system.md")).unwrap();
+        assert!(system.contains("The first message tells you what to do") && system.contains("# Ticket T-11: Skill"));
+
+        config.columns.iter_mut().find(|c| c.id == "dev").unwrap().auto_start = true;
+        let launcher = SessionLauncher { home: &home, config: &config, lanes_exe: Path::new("lanes") };
+        let mut fresh = TicketStore::new(home.clone()).create(Some("T-12"), "Skill", "", "dev").unwrap();
+        assert!(launcher.prepare(&mut fresh, "dev").unwrap().args.last().unwrap().starts_with("/code-review T-12 "));
+
+        let parked = launcher.prepare(&mut fresh, "dev").unwrap();
+        assert!(parked.args.iter().all(|a| !a.starts_with("/code-review")), "reopening without a move sends nothing: {:?}", parked.args);
+        fresh.sessions.get_mut("dev").unwrap().last_entered_at = 0;
+        fresh.history.last_mut().unwrap().at = 1;
+        let returned = launcher.prepare(&mut fresh, "dev").unwrap();
+        assert_eq!(returned.kind, LaunchKind::Resume);
+        assert!(returned.args.last().unwrap().starts_with("/code-review T-12 "));
+    }
+
+    #[test]
+    fn a_running_session_is_reentered_without_a_launch() {
+        let (_dir, home, mut config) = fixture();
+        config.columns.iter_mut().find(|c| c.id == "dev").unwrap().auto_start = true;
+        let mut ticket = TicketStore::new(home.clone()).create(Some("T-13"), "Again", "", "dev").unwrap();
+        let launcher = SessionLauncher { home: &home, config: &config, lanes_exe: Path::new("lanes") };
+        launcher.prepare(&mut ticket, "dev").unwrap();
+        assert_eq!(launcher.reenter_running(&mut ticket, "dev").unwrap(), None, "still in the same visit");
+
+        ticket.sessions.get_mut("dev").unwrap().last_entered_at = 0;
+        ticket.history.last_mut().unwrap().at = 1;
+        let message = launcher.reenter_running(&mut ticket, "dev").unwrap().unwrap();
+        assert!(message.contains("Ticket T-13 is back in the dev stage"), "{message}");
+        assert!(ticket.session("dev").unwrap().last_entered_at > 1, "the visit starts now");
+        assert!(launcher.reenter_running(&mut TicketStore::new(home.clone()).create(Some("T-14"), "No", "", "dev").unwrap(), "dev").is_err());
     }
 
     #[test]

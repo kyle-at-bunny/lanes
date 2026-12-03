@@ -32,8 +32,35 @@ impl PromptBuilder<'_> {
 
     /// The system prompt for `start = "wait"`: the ticket brief is context, and the user sends the first message.
     pub fn system_prompt_with_brief(&self) -> Result<String> {
+        self.system_prompt_with_brief_intro("This is the ticket you are working on. The user will tell you what to do first, so wait for their message.")
+    }
+
+    /// The system prompt for a column with a `message`: the brief is context, and that message says what to do.
+    pub fn system_prompt_with_brief_for_message(&self) -> Result<String> {
+        self.system_prompt_with_brief_intro("This is the ticket you are working on. The first message tells you what to do with it.")
+    }
+
+    /// The column's `message` template, rendered for this ticket.
+    pub fn message(&self) -> Result<Option<String>> {
+        self.column.message.as_deref().map(|template| self.render(template, None, &[])).transpose()
+    }
+
+    /// The message an automatic column sends a resumed session whose inputs didn't change: its `message` again, else a nudge to carry on.
+    pub fn unchanged_reentry(&self, from: Option<&str>) -> Result<String> {
+        if let Some(message) = self.message()? {
+            return Ok(message);
+        }
+        let returned = from.map(|from| format!(" (returned from {from})")).unwrap_or_default();
+        Ok(format!(
+            "Ticket {} is back in the {} stage{returned}. Do this stage's work again on the current state of the ticket, then update the stage outputs.",
+            self.ticket.id,
+            self.column.title()
+        ))
+    }
+
+    fn system_prompt_with_brief_intro(&self, intro: &str) -> Result<String> {
         let mut prompt = self.render_column_prompt()?;
-        prompt.push_str("\n\n## Ticket brief\nThis is the ticket you are working on. The user will tell you what to do first, so wait for their message.\n\n");
+        let _ = write!(prompt, "\n\n## Ticket brief\n{intro}\n\n");
         prompt.push_str(&self.kickoff()?);
         prompt.push_str("\n\n");
         prompt.push_str(&self.outputs_section()?);
@@ -118,6 +145,7 @@ impl PromptBuilder<'_> {
             column => context! { id => &self.column.id, title => self.column.title() },
             from => from.flatten(),
             changed => changed.to_vec(),
+            artifacts => crate::actions::artifact_values(self.home, self.config, &self.ticket.id)?,
         };
         env.render_str(template, ctx).context("rendering prompt template")
     }
@@ -182,7 +210,10 @@ impl PromptBuilder<'_> {
                 let _ = writeln!(text, "  Then set its one-word status, one of {}: `{status} <STATUS>`. Update it if the outcome changes.", def.statuses.join(", "));
             }
         }
-        text.push_str("The user decides when the ticket moves on; tell them when the outputs are ready.\n");
+        text.push_str(match self.column.auto_handoff {
+            true => "When your turn ends with these written, the ticket moves on to the next stage by itself, so write them before you finish.\n",
+            false => "The user decides when the ticket moves on; tell them when the outputs are ready.\n",
+        });
         Ok(text)
     }
 }

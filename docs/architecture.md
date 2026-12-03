@@ -62,6 +62,15 @@ Lanes doesn't scrape the terminal. For Claude Code, each session gets a `--setti
 
 The app polls these small files once a second to update badges, context meters, the usage bar, the tray badge and notifications. Because state comes from the agent itself, it works the same in embedded and external-terminal modes. Agents without hooks (OpenCode today) have no live state: their cards show "running".
 
+## Automated columns
+
+`lanes-core/src/automation.rs` decides; the app's `board_view/automation.rs` acts:
+- **Auto start:** each ticket reload compares columns with the previous one, so a move by the app, the assistant or the CLI into an `auto_start` column launches its session unfocused.
+- **Auto handoff:** the refresh loop notices a session in an `auto_handoff` column going to *your turn* (the `Stop` hook). `automation::decide` then reads the visit's outputs since `last_entered_at`: artifact writes from the timeline and status timestamps. It returns a move (by `route`, else `next`), a nudge (the `handoff` message, recorded as a `handoff_requested` timeline event so it is sent once per visit) or a stop (an `auto_stopped` event and a notification).
+- **Loops:** moves made by auto handoff carry `auto = true` in the ticket's history; backward ones since the last manual move count towards `max_loops`.
+
+Only status transitions seen while the app runs count, so a stale "your turn" from before a restart never moves a ticket.
+
 ## Spend
 
 `lanes-core/src/spend` measures and reduces token spend:

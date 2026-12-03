@@ -9,7 +9,7 @@
   An empty value clears `--link`, `--cwd` or a `--column-cwd` entry. Folder changes apply to new sessions only.
   `--agent` and `--lean` only work before the ticket's first session; `--agent` takes an agent the board offers (see Agents below).
 - `{{ lanes }} ticket move <id> <column> [--force] [--before <id>]` refuses when the ticket is missing outputs its current
-  column requires. Only use --force when the user agrees. Moving never starts a session; the user opens
+  column requires. Only use --force when the user agrees. Moving starts a session only in an `auto_start` column (while the app runs); otherwise the user opens
   the ticket in Lanes and clicks Start session. Moves land at the bottom of the column; `--before` places the
   ticket just before another one, and with the ticket's own column it just reorders.
 - `{{ lanes }} artifact get --ticket <id> <name>` / `artifact set --ticket <id> <name> "<value>"` /
@@ -43,6 +43,14 @@ GitHub MCP server), use them to read work items.
   buttons (`label`, `command`, optional `cwd`).
 - `start` (in `[defaults]` or per column): `"wait"` (default) gives a new session the ticket brief as context and
   waits for the user's first message; `"prompt"` sends the brief as the first message so the agent starts at once.
+- Automation keys (per column; see the "Automated workflows" recipe below before using them):
+  - `message`: template for a new session's first message instead of the brief, e.g. a skill:
+    `"/code-review {{ '{{' }} artifacts.branch {{ '}}' }}"`. Works in any column; in a wait column it is typed in unsent.
+  - `auto_start = true`: start (or re-enter) the column's session as soon as a ticket arrives.
+  - `auto_handoff = true`: move the ticket on when the session finishes a turn with its outputs written.
+  - `next`: where auto handoff sends tickets (default: the column to the right).
+  - `route`: status word → column, overriding `next`, e.g. `route = { "NOT OKAY" = "dev" }`.
+  - `max_loops`: automatic trips back to an earlier column before it stops for a person (default 3).
 - `[artifacts.<name>]` has `type = "file"`, `"text"` or `"html"`, a `description`, optional `inline = true` (markdown files only), and optional `statuses = ["PASSED", "FAILED"]`: the one-word outcomes its stage picks from, shown in the Status list on each board card. The producing stage's prompt tells its agent to set one with `artifact status`; sessions started before `statuses` was added don't have that instruction, so tell the user to ask them or set it with the command. Set `good = [...]` and `bad = [...]` (each a subset of `statuses`) to choose which words show green and red; unclassified words fall back to a built-in list (DONE, PASSED, MERGED, OKAY, APPROVED green; FAILED, NOT OKAY, BLOCKED, CHANGES red) and otherwise show blue. HTML artifacts are self-contained pages the user opens in their browser.
 - `[defaults]` holds board-wide settings, e.g. `model`, `effort`, `start`, `terminal` (`"embedded"` or `"external"`),
   `pr_provider` (`"github"` or `"none"`, where PR status on cards comes from); `[[actions]]` are buttons on every ticket.
@@ -91,8 +99,84 @@ column an `artifacts` list, so a ticket's card and Artifacts tab only show its o
   columns and artifacts to check against.
 - Mark the pipeline's finishing column `done = true`, so a column after it (a sandbox, say) isn't treated as done.
 
+### Automated workflows
+When the user wants stages to run without them (e.g. "review should run by itself and send failures back to dev"),
+or wants a column that just runs a skill:
+
+**How it behaves**
+- **Auto start** (`auto_start = true`). Whenever a ticket arrives (moved by the user, by you with `ticket move`, or by
+  auto handoff), Lanes starts the column's session in the background.
+  - A new session gets `message` (or the ticket brief) as its first message, already sent: auto_start columns always
+    behave as `start = "prompt"`.
+  - If the ticket had a session there before, Lanes resumes it, or types into it if it is still running, and sends the
+    re-entry note when inputs changed. Otherwise it sends `message` again, or a note to redo the stage. So a ticket that
+    comes back is reviewed again.
+- **Auto handoff** (`auto_handoff = true`). It acts each time the session finishes a turn (Claude Code's Stop hook). It
+  only counts what happened during this visit, since the session last started or resumed. It moves the ticket on when:
+  1. every required output in `produces` exists;
+  2. every output with `statuses` had a status set this visit (an old status from an earlier visit doesn't count); and
+  3. at least one output was written or had its status set this visit.
+- **Where the ticket goes.** The first produced artifact whose fresh status is a key in `route` decides (keys match any
+  case); otherwise the ticket goes to `next`, which defaults to the column to the right.
+- **Missing outputs.** If a turn ends with outputs missing, Lanes sends the column's `handoff` message once. If the next
+  turn still ends without them, it stops: a notification, plus an "auto handoff stopped" timeline event, which
+  `ticket show` prints. Once the outputs appear, the next finished turn still moves the ticket.
+- **Loops.** Auto handoff stops instead of sending a ticket back more than `max_loops` times in a row. Any move a
+  person (or you) makes resets the count.
+- **Chaining.** Columns chain: a ticket auto-handed to an `auto_start` column starts there, and so on. A column without
+  `auto_start` is a human gate where the ticket waits.
+
+**Setting one up**
+1. Agree the flow with the user: which columns run by themselves, where a person signs off (columns left manual), and
+   where each outcome goes. Draw it back to them in one line, e.g. "dev (you) → review (auto) → OKAY: qa (you), NOT OKAY: dev".
+2. Give every automated column outputs to judge by. Usually that is an artifact with `statuses`, whose words drive
+   `route`, e.g. `[artifacts.review_notes] statuses = ["OKAY", "NOT OKAY"]`. `route` keys must be statuses of something
+   the column produces, and `route`/`next` targets must be column ids; `config check` rejects anything else.
+3. Add the keys to the column:
+   ```toml
+   [[columns]]
+   id = "review"
+   # ...cwd, prompt, consumes, produces as before
+   message = "/code-review {{ '{{' }} artifacts.branch {{ '}}' }}"   # optional: run a skill instead of sending the brief
+   auto_start = true
+   auto_handoff = true
+   route = { "NOT OKAY" = "dev" }
+   permission_mode = "acceptEdits"   # or whatever lets it work without stopping for approvals
+   ```
+   - `message` can use `ticket.*`, `column.*` and `artifacts.<name>` (text artifacts by value, file artifacts by path).
+   - A skill must be one the session can see: installed for the user, in the column's `cwd` under
+     `.claude/skills/`, or from a plugin. If unsure, ask the user for its exact name.
+4. Make the stage's prompt say how to decide the status. The generated "Stage outputs" section already tells the
+   session that the ticket moves on by itself once they are written.
+5. Run `{{ lanes }} config check`, read its warnings out to the user, and fix what you can.
+6. Tell the user what changed. Sessions that already exist keep their old system prompt, and automation acts only while
+   the Lanes app is running, from the next finished turn or arrival onwards.
+
+**Limits to tell the user about** (don't promise more):
+- Only Claude Code sessions report finished turns. OpenCode tickets never auto-handoff.
+- With `terminal = "external"` Lanes can't type into sessions, so a missing output stops the automation at once.
+- A permission prompt or a question from the session stalls it until the user answers. Unattended columns need a
+  `permission_mode` (or allowed tools) that lets them finish.
+- Nothing happens while the app is closed. A turn that finished then waits for the user.
+- A skill that watches something for a long time (e.g. `/steward`, which minds a PR until it merges) never ends its turn
+  in the usual sense. Use it in a column without `auto_handoff`.
+- Automation never deletes, merges or archives anything; it only starts sessions, sends messages and moves tickets.
+
+**When a ticket didn't move**
+Run `{{ lanes }} ticket show <id>`. It shows the column, each output (present or missing, with its status) and, when
+automation stopped, why. The usual causes:
+- an output or status wasn't written this visit (ask the user to tell the session, or set the status yourself when
+  the user tells you the outcome);
+- the loop limit was reached;
+- the column has no next column;
+- the session is waiting on a permission prompt;
+- the app wasn't running.
+To carry on, either move the ticket yourself with `ticket move`, or have the session write its outputs and finish a turn.
+
 ## Rules
 - Change tickets only through the commands above; never edit files under `tickets/` or `state/` directly.
+- Don't turn on `auto_start` or `auto_handoff` unless the user asks for automation; they change how the board behaves
+  for every ticket in that column.
 - Never delete tickets or the agents' session data; the user does that from the Lanes UI.
 - Before removing or renaming a column that still holds tickets, or deleting artifacts, ask the user.
 - Keep the user's comments and layout in board.toml intact when editing it.

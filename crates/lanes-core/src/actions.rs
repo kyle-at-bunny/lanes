@@ -57,7 +57,7 @@ pub fn prepare(home: &LanesHome, config: &BoardConfig, ticket: &Ticket, action: 
 }
 
 /// Text artifacts by value, file artifacts by path, for use in action templates.
-fn artifact_values(home: &LanesHome, config: &BoardConfig, ticket_id: &str) -> Result<BTreeMap<String, String>> {
+pub(crate) fn artifact_values(home: &LanesHome, config: &BoardConfig, ticket_id: &str) -> Result<BTreeMap<String, String>> {
     let store = ArtifactStore::new(home, config, ticket_id);
     let mut values = BTreeMap::new();
     for (name, def) in &config.artifacts {

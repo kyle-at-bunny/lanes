@@ -110,7 +110,7 @@ impl LanesApp {
             self.suspend_session(id, cx);
         }
         let result = self.board.start_fresh_session(ticket_id).and_then(|spec| match self.board.config.defaults.terminal {
-            TerminalMode::Embedded => self.spawn_embedded(spec, window, cx),
+            TerminalMode::Embedded => self.spawn_embedded(spec, true, window, cx),
             TerminalMode::External => self.spawn_external(&spec),
         });
         if let Err(err) = result {

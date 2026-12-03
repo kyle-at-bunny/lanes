@@ -245,6 +245,24 @@ pub struct ColumnDef {
     /// The artifacts that matter to tickets here, besides those it consumes and produces; others are hidden from its cards' Status list and the Artifacts tab. Unset: all of them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub artifacts: Option<Vec<String>>,
+    /// Template for a new session's first message, e.g. a skill: "/code-review {{ artifacts.branch }}". The brief then goes in the system prompt.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+    /// Start the session as soon as a ticket arrives here, and send its messages instead of leaving drafts.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub auto_start: bool,
+    /// When the session's turn ends with its outputs written, move the ticket on by itself (to `next`, or the column `route` gives).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub auto_handoff: bool,
+    /// Where auto handoff moves tickets; defaults to the next column.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next: Option<String>,
+    /// Status word of an output → column to move to instead of `next`, e.g. { "NOT OKAY" = "dev" }.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub route: BTreeMap<String, String>,
+    /// How many times auto handoff may send a ticket back to an earlier column before stopping for a person (default 3).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_loops: Option<u32>,
 }
 
 /// A user-triggered command button; `command` and `cwd` are minijinja templates.
@@ -268,8 +286,16 @@ impl ColumnDef {
         self.cwd.is_some()
     }
 
+    /// Automatic columns always prompt, since nobody is there to send a waiting session its first message.
     pub fn start_mode(&self, defaults: &Defaults) -> StartMode {
+        if self.auto_start {
+            return StartMode::Prompt;
+        }
         self.start.unwrap_or(defaults.start)
+    }
+
+    pub fn max_loops(&self) -> u32 {
+        self.max_loops.unwrap_or(3)
     }
 
     pub fn consumed(&self) -> impl Iterator<Item = ArtifactRef<'_>> {
@@ -415,6 +441,15 @@ impl BoardConfig {
         }
     }
 
+    /// Where auto handoff sends a ticket from this column when no `route` applies: its `next`, else the column to its right.
+    pub fn next_column(&self, id: &str) -> Option<&ColumnDef> {
+        let column = self.column(id)?;
+        match &column.next {
+            Some(next) => self.column(next),
+            None => self.columns.get(self.column_index(id)? + 1),
+        }
+    }
+
     pub fn first_column(&self) -> &ColumnDef {
         &self.columns[0]
     }
@@ -429,6 +464,7 @@ impl BoardConfig {
         self.check_columns(&mut problems);
         self.check_artifact_refs(&mut problems);
         self.check_artifact_statuses(&mut problems);
+        self.check_automation(&mut problems);
         if problems.is_empty() {
             return Ok(());
         }
@@ -466,6 +502,32 @@ impl BoardConfig {
                 }
             }
         }
+    }
+
+    fn check_automation(&self, problems: &mut Vec<String>) {
+        for column in &self.columns {
+            let id = &column.id;
+            if (column.auto_start || column.auto_handoff) && !column.has_session() {
+                problems.push(format!("column '{id}' has auto_start or auto_handoff but no cwd, so it runs no session"));
+            }
+            for target in column.next.iter().chain(column.route.values()) {
+                if self.column(target).is_none() {
+                    problems.push(format!("column '{id}' sends tickets to unknown column '{target}'"));
+                }
+            }
+            if column.auto_handoff && column.next.is_none() && self.column_index(id).is_some_and(|i| i + 1 == self.columns.len()) {
+                problems.push(format!("column '{id}' has auto_handoff but is the last column; set `next`"));
+            }
+            for word in column.route.keys() {
+                if !self.produced_statuses(column).any(|status| status.eq_ignore_ascii_case(word)) {
+                    problems.push(format!("column '{id}' routes on '{word}', which isn't a status of anything it produces"));
+                }
+            }
+        }
+    }
+
+    fn produced_statuses<'c>(&'c self, column: &'c ColumnDef) -> impl Iterator<Item = &'c str> {
+        column.produced().filter_map(|a| self.artifacts.get(a.name)).flat_map(|def| def.statuses.iter().map(String::as_str))
     }
 
     fn check_artifact_refs(&self, problems: &mut Vec<String>) {
@@ -633,6 +695,31 @@ id = "a"
         assert_eq!(config.column("qa").unwrap().start_mode(&config.defaults), StartMode::Prompt);
         let prompting = BoardConfig::parse("[defaults]\nstart = \"prompt\"\n[[columns]]\nid = \"a\"\n").unwrap();
         assert_eq!(prompting.column("a").unwrap().start_mode(&prompting.defaults), StartMode::Prompt);
+    }
+
+    #[test]
+    fn automation_settings_are_checked_and_pick_the_next_column() {
+        let board = |review: &str| {
+            format!(
+                "[artifacts.notes]\ntype = \"file\"\nstatuses = [\"OKAY\", \"NOT OKAY\"]\n\
+[[columns]]\nid = \"dev\"\ncwd = \"~\"\n[[columns]]\nid = \"review\"\ncwd = \"~\"\nproduces = [\"notes\"]\n{review}\n[[columns]]\nid = \"qa\"\ncwd = \"~\"\n"
+            )
+        };
+        let config = BoardConfig::parse(&board("auto_start = true\nauto_handoff = true\nroute = { \"not okay\" = \"dev\" }")).unwrap();
+        assert_eq!(config.next_column("review").map(|c| c.id.as_str()), Some("qa"));
+        assert_eq!(config.next_column("qa").map(|c| c.id.as_str()), None);
+        assert_eq!(config.column("review").unwrap().start_mode(&config.defaults), StartMode::Prompt);
+        assert_eq!(config.column("review").unwrap().max_loops(), 3);
+        let skipping = BoardConfig::parse(&board("next = \"dev\"")).unwrap();
+        assert_eq!(skipping.next_column("review").map(|c| c.id.as_str()), Some("dev"));
+
+        let err = format!("{:#}", BoardConfig::parse(&board("next = \"ghost\"\nroute = { MAYBE = \"qa\" }")).unwrap_err());
+        assert!(err.contains("sends tickets to unknown column 'ghost'") && err.contains("routes on 'MAYBE'"), "{err}");
+        let last =
+            format!("{:#}", BoardConfig::parse("[[columns]]\nid = \"a\"\ncwd = \"~\"\nauto_handoff = true\n[[columns]]\nid = \"b\"\nauto_start = true\n").unwrap_err());
+        assert!(last.contains("'b' has auto_start or auto_handoff but no cwd"), "{last}");
+        let only = format!("{:#}", BoardConfig::parse("[[columns]]\nid = \"a\"\ncwd = \"~\"\nauto_handoff = true\n").unwrap_err());
+        assert!(only.contains("is the last column"), "{only}");
     }
 
     #[test]
