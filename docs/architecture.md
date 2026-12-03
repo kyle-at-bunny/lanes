@@ -50,6 +50,7 @@ The flags below are Claude Code's, from `agent/claude.rs`. Other agents get the 
 
      With `start = "wait"` there is no positional prompt: Claude opens on an empty input box with the ticket already in context, and you send the first message. With `start = "prompt"`, the brief is passed as the first message instead, and Claude starts working immediately. Either way the brief is fixed when the session is created.
 - **Re-entry:** Lanes runs `claude --resume <uuid> --settings … [flags]`. It compares the current hashes of the column's inputs with `input_hashes` from the last entry, and prepares a re-entry note only if something changed. In wait mode with the embedded terminal, the note is typed into Claude's input box with no Enter once its UI has settled, so you can edit it before sending. Otherwise it is passed as the prompt.
+- **Nothing to resume:** Claude Code only saves a conversation once a message is sent, and deletes old ones after `cleanupPeriodDays`. When the `transcript_path` last reported by a hook doesn't exist, Lanes starts the stage's session again as new, under the same id, instead of running `--resume` into "No conversation found".
 - **Flags on every launch:** model, effort, permission mode, extra arguments and settings aren't persisted by Claude Code across `--resume`, so Lanes passes them every time. The appended system prompt *is* kept with the session, which is why a prompt edit affects only new sessions.
 - **One process per session:** if a session's process is already running, opening it again focuses the existing terminal.
 

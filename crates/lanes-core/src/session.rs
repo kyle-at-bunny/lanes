@@ -8,6 +8,7 @@ use crate::artifacts::ArtifactStore;
 use crate::config::{BoardConfig, ColumnDef, StartMode, TerminalMode};
 use crate::paths::{COLUMN_ENV, HOME_ENV, LanesHome, TICKET_ENV, expand_tilde, now_unix, portable, write_atomic};
 use crate::prompt::PromptBuilder;
+use crate::state::StateStore;
 use crate::ticket::{SessionRecord, Ticket};
 use crate::timeline::{self, EventKind};
 use crate::workdir;
@@ -50,6 +51,7 @@ impl SessionLauncher<'_> {
         let column = self.config.column(column_id).with_context(|| format!("unknown column '{column_id}'"))?;
         ensure!(column.has_session(), "column '{column_id}' has no cwd, so it does not run sessions");
         let spec = match ticket.session(column_id).cloned() {
+            Some(record) if self.conversation_lost(&record) => self.restart_spec(ticket, column, &record)?,
             Some(record) => self.resume_spec(ticket, column, &record)?,
             None => self.new_spec(ticket, column)?,
         };
@@ -97,6 +99,22 @@ impl SessionLauncher<'_> {
         let session_id = Uuid::new_v4();
         let agent_session_id = agent.new_session_id(session_id);
         let cwd = self.new_session_cwd(ticket, column)?;
+        self.fresh_spec(ticket, column, agent, session_id, agent_session_id, cwd)
+    }
+
+    /// The agent reported where it would save the conversation but nothing is there: no message was ever sent
+    /// (the agent only saves once one is), or the agent has since deleted it.
+    fn conversation_lost(&self, record: &SessionRecord) -> bool {
+        let reported = StateStore::new(self.home.clone()).hook(&record.id).and_then(|state| state.transcript_path);
+        reported.is_some_and(|path| !Path::new(&path).is_file())
+    }
+
+    /// Starts the stage's session over under its existing ids, since there is no conversation to resume.
+    fn restart_spec(&self, ticket: &Ticket, column: &ColumnDef, record: &SessionRecord) -> Result<LaunchSpec> {
+        self.fresh_spec(ticket, column, agent::get(record.agent), record.id, record.agent_session_id(), record.cwd.clone())
+    }
+
+    fn fresh_spec(&self, ticket: &Ticket, column: &ColumnDef, agent: &dyn AgentCli, session_id: Uuid, agent_session_id: String, cwd: PathBuf) -> Result<LaunchSpec> {
         let has_system_prompt = agent.capabilities().system_prompt;
         let mode = if has_system_prompt { column.start_mode(&self.config.defaults) } else { StartMode::Prompt };
         let system_prompt = self.new_system_prompt(ticket, column, mode)?;
@@ -357,6 +375,25 @@ consumes = ["plan", "notes?"]
         assert_eq!(back.kind, LaunchKind::Resume);
         assert_eq!(back.session_id, plan.session_id);
         assert_eq!(&back.args[..2], ["--resume".to_string(), plan.session_id.to_string()]);
+    }
+
+    #[test]
+    fn reentry_starts_over_under_the_same_id_when_the_conversation_was_never_saved() {
+        let (dir, home, config) = fixture();
+        let mut ticket = TicketStore::new(home.clone()).create(Some("T-10"), "Never spoken to", "", "dev").unwrap();
+        let launcher = SessionLauncher { home: &home, config: &config, lanes_exe: Path::new("lanes") };
+        let first = launcher.prepare(&mut ticket, "dev").unwrap();
+        let transcript = dir.path().join(format!("{}.jsonl", first.session_id));
+        let state = |status| crate::state::HookState { status, at: 1, detail: None, transcript_path: Some(transcript.to_string_lossy().into_owned()) };
+        StateStore::new(home.clone()).write_hook(&first.session_id, &state(crate::state::AgentStatus::Exited)).unwrap();
+
+        let again = launcher.prepare(&mut ticket, "dev").unwrap();
+        assert_eq!((again.kind, again.session_id), (LaunchKind::New, first.session_id));
+        assert_eq!(&again.args[..2], ["--session-id".to_string(), first.session_id.to_string()]);
+        assert!(again.args.last().unwrap().contains("# Ticket T-10: Never spoken to"));
+
+        std::fs::write(&transcript, "{}").unwrap();
+        assert_eq!(launcher.prepare(&mut ticket, "dev").unwrap().kind, LaunchKind::Resume);
     }
 
     #[test]
