@@ -100,6 +100,8 @@ cargo build --release -p lanes-app
 
 Moving a card doesn't start a session by itself unless you've made that column automated (see [Automated columns](docs/configuration.md#automated-columns)): then its session starts as soon as a ticket arrives, and can move the ticket on when its outputs are written.
 
+For a tour of everything else, run `lanes guide` (the same text as [docs/guide.md](docs/guide.md)), or ask the board assistant to walk you through it.
+
 ## How it works
 
 ```
@@ -226,6 +228,7 @@ Click **Assistant** to open a Claude session that runs in your board folder and 
 > *"Give QA a PASSED / FAILED status and Peer Review an OKAY / NOT OKAY one, with failures in red."*
 > *"Split the board into my R&D column, my peer-review column and the main workflow, so they don't show each other's artifacts."*
 > *"Make Review run by itself with my code-review skill, and send anything NOT OKAY back to Dev."*
+> *"I'm new to Lanes. Show me how a ticket goes from plan to done."*
 
 It runs the [`lanes` CLI](docs/cli.md) (pre-approved) and edits `board.toml` and prompts. Those edits still ask for your approval, and invalid configs are rejected without disturbing the running board. Its built-in reference covers every option and includes step-by-step recipes for statuses, several workflows on one board and automated workflows. So it knows, for example, to give every column of a pipeline the same `artifacts` list, not to guess statuses for tickets that are already under way, and what an automated column can't do unattended. It also knows the app's buttons and panels, so it can tell you where to click for things it can't do itself.
 

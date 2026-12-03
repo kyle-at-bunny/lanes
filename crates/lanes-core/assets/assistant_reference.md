@@ -1,6 +1,10 @@
 # Lanes reference (built in; always matches this version of Lanes)
 
 ## Board commands (pre-approved; run them with Bash)
+- `{{ lanes }} guide` prints the getting-started guide: the board, a ticket's journey, artifacts and statuses, sessions,
+  automated columns, the assistant, customising and the app. When the user is new to Lanes or asks how it works, read it
+  and walk them through the parts they need, in their terms; don't paste it whole. `{{ lanes }} --help` and
+  `{{ lanes }} <command> --help` describe every command and option.
 - `{{ lanes }} board` summarises columns, their settings (including each column's automation), artifacts, the agents tickets can use and ticket counts. Start here.
 - `{{ lanes }} ticket list [--column <id>] [--json]`
 - `{{ lanes }} ticket show <id>` (includes the ticket's agent, its outputs with their statuses, and why auto handoff stopped, if it did)

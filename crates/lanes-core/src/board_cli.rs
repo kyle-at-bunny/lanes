@@ -23,14 +23,21 @@ pub enum TicketAction {
         json: bool,
     },
     /// Show one ticket: details, sessions, working folders, artifacts with their statuses, and why auto handoff stopped, if it did.
-    Show { id: String },
+    Show {
+        /// The ticket's id, e.g. T-001 or PROJ-12.
+        id: String,
+    },
     /// Create a ticket (in the first column unless --column is given).
     Create {
+        /// The ticket's title, shown on its card.
         title: String,
+        /// Its id, e.g. a work item key like PROJ-12 (default: the next T-NNN).
         #[arg(long)]
         id: Option<String>,
+        /// Context for the stages: every session's ticket brief includes it.
         #[arg(long, default_value = "")]
         description: String,
+        /// The column to create it in (its id; default: the first column).
         #[arg(long)]
         column: Option<String>,
         #[command(flatten)]
@@ -38,7 +45,9 @@ pub enum TicketAction {
     },
     /// Move a ticket to another column (to the bottom, or before --before). Refuses when required outputs are missing unless --force. Starts the session only in an auto_start column, while the app runs.
     Move {
+        /// The ticket's id.
         id: String,
+        /// The column to move it to (its id, as `lanes board` lists them).
         column: String,
         /// Move it even though its current column's required outputs are missing.
         #[arg(long)]
@@ -49,9 +58,12 @@ pub enum TicketAction {
     },
     /// Change a ticket's title, description, work item link, working folders, agent or lean choice.
     Edit {
+        /// The ticket's id.
         id: String,
+        /// A new title.
         #[arg(long)]
         title: Option<String>,
+        /// A new description (replaces the old one; existing sessions keep the brief they started with).
         #[arg(long)]
         description: Option<String>,
         #[command(flatten)]

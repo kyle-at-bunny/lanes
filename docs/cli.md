@@ -2,11 +2,12 @@
 
 The `lanes` executable is both the desktop app and a command-line tool. With no arguments it opens the board; with a subcommand it runs that command and exits. Claude sessions use the CLI to save artifacts, and the board assistant uses it to operate the board.
 
-Every command accepts `--home <dir>` (default `$LANES_HOME`, then `~/.lanes`).
+Every command accepts `--home <dir>` (default `$LANES_HOME`, then `~/.lanes`). `lanes --help` and `lanes <command> --help` describe every command and option, and `lanes guide` prints a getting-started guide ([docs/guide.md](guide.md)).
 
 ## Board and tickets
 
 ```text
+lanes guide                                   Getting-started guide: the board, sessions, artifacts, automation and the app
 lanes board                                   Summarise columns, their settings (automation included), artifacts and ticket counts
 lanes ticket list [--column <id>] [--json]    List tickets
 lanes ticket show <ID>                        Show a ticket: column, work item link, sessions, artifact status, why auto handoff stopped

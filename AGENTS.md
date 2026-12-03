@@ -20,11 +20,11 @@ cargo fmt; cargo clippy --workspace --all-targets -- -D warnings   # CI fails on
 
 | Path | Contents |
 | --- | --- |
-| `crates/lanes-core/src` | All non-UI behaviour, unit-tested: `config`, `ticket`, `artifacts`, `prompt`, `session` (launch/resume), `agent` (the agent CLI behind `AgentCli`; see `docs/agents.md`), `platform` (OS-specific behaviour), `pr_status` (PR providers), `state` (session state files), `artifact_status` (one-word artifact statuses), `ordering` (ticket order within a column), `actions`, `timeline`, `transcript`, `cleanup`, `link` (work item links), `assistant`, `config_schema` (`lanes config schema/docs`), `ui_prefs`, `cli` + `board_cli` |
+| `crates/lanes-core/src` | All non-UI behaviour, unit-tested: `config`, `ticket`, `artifacts`, `prompt`, `session` (launch/resume), `agent` (the agent CLI behind `AgentCli`; see `docs/agents.md`), `platform` (OS-specific behaviour), `pr_status` (PR providers), `state` (session state files), `artifact_status` (one-word artifact statuses), `automation` (auto start / auto handoff decisions), `ordering` (ticket order within a column), `actions`, `timeline`, `transcript`, `cleanup`, `link` (work item links), `assistant`, `config_schema` (`lanes config schema/docs`), `ui_prefs`, `cli` + `board_cli` |
 | `crates/lanes-core/assets` | Starter `board.toml` and default prompts, embedded with `include_str!` and written on first run |
 | `crates/lanes-app/src` | GPUI app. `board_view.rs` is the main view; its child modules in `board_view/` hold feature areas, e.g. `archive`, `artifacts`, `assistant`, `description`, `jira_import`, `lifecycle` (tray, quit), `split` (panel divider) |
 | `crates/lanes-app/src/{pty,terminal_view,keys,palette}.rs` | Embedded terminal: ConPTY process, grid rendering, key encoding, colours |
-| `docs/` | User and architecture docs; `docs/images/` holds README screenshots |
+| `docs/` | User and architecture docs; `docs/images/` holds README screenshots. `configuration.md` and `guide.md` are compiled in (`lanes config docs`, `lanes guide`) |
 
 ## Rules of the codebase
 
@@ -82,5 +82,5 @@ Screenshots for docs must use demo data only: no real paths, usernames, tickets 
 
 - **Before committing:** run `cargo fmt`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` and a warning-free build.
 - **Releases:** push a `v<version>` tag matching `Cargo.toml`; `.github/workflows/release.yml` builds and attaches `lanes.exe`.
-- **Keep the docs in step.** Update `README.md` and `docs/` in the same change as the feature.
+- **Keep the docs in step.** Update `README.md` and `docs/` in the same change as the feature, including `docs/guide.md` for anything a new user should know and the board assistant's reference (`assets/assistant_reference.md`). Every CLI command and argument needs a doc comment; a test checks.
 - **Never commit** boards, `state/` files, tokens, or anything from a real `~/.lanes`.

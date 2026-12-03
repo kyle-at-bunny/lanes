@@ -15,8 +15,15 @@ use crate::session::LaunchSpec;
 use crate::spend;
 use crate::state::StateStore;
 
+/// The getting-started guide, compiled in so it always matches the installed version.
+pub const GUIDE: &str = include_str!("../../../docs/guide.md");
+
 #[derive(Debug, Parser)]
-#[command(name = "lanes", about = "Kanban board for interactive coding agent sessions")]
+#[command(
+    name = "lanes",
+    about = "Kanban board for interactive coding agent sessions",
+    after_help = "New to Lanes? `lanes guide` walks through the board, sessions, artifacts, automation and the app."
+)]
 pub struct Cli {
     /// Board directory (defaults to $LANES_HOME or ~/.lanes).
     #[arg(long, global = true)]
@@ -35,6 +42,7 @@ pub enum Command {
     },
     /// Status line command for agents that have one (status JSON on stdin).
     Statusline {
+        /// Which agent sent it.
         #[arg(long, value_enum, default_value_t = AgentKind::Claude)]
         agent: AgentKind,
     },
@@ -44,13 +52,16 @@ pub enum Command {
         action: ArtifactAction,
     },
     /// Run a prepared session in this console (used by external terminal tabs).
-    Launch { session_id: uuid::Uuid },
+    Launch {
+        /// The session to run, as Lanes prepared it in state/.
+        session_id: uuid::Uuid,
+    },
     /// List, show, create, move or edit tickets.
     Ticket {
         #[command(subcommand)]
         action: TicketAction,
     },
-    /// Summarise the board: columns, their settings, artifacts and ticket counts.
+    /// Summarise the board: columns, their settings (automation included), artifacts and ticket counts.
     Board,
     /// Show token spend per ticket and stage, and compare the arms of a `[spend] mode = "ab"` test.
     Spend {
@@ -58,32 +69,42 @@ pub enum Command {
         #[arg(long)]
         ticket: Option<String>,
     },
-    /// Validate the board configuration.
+    /// Check board.toml, or print its JSON Schema or the configuration reference.
     Config {
         #[command(subcommand)]
         action: ConfigAction,
     },
+    /// A getting-started guide to Lanes: the board, a ticket's journey, artifacts, sessions, automation and the app.
+    Guide,
 }
 
 #[derive(Debug, Subcommand)]
 pub enum ArtifactAction {
     /// Set an artifact; pass "-" or omit the value to read it from stdin.
     Set {
+        /// The artifact, as named in board.toml's [artifacts.<name>].
         name: String,
+        /// The content: text for text artifacts, the file's markdown or HTML for file artifacts; "-" or none reads stdin.
         value: Option<String>,
+        /// The ticket (default: $LANES_TICKET, which Lanes sets in every session).
         #[arg(long)]
         ticket: Option<String>,
     },
     /// Print an artifact's current content.
     Get {
+        /// The artifact, as named in board.toml's [artifacts.<name>].
         name: String,
+        /// The ticket (default: $LANES_TICKET, which Lanes sets in every session).
         #[arg(long)]
         ticket: Option<String>,
     },
     /// Set an artifact's one-word status (one of its `statuses`), or print it when no word is given.
     Status {
+        /// The artifact, as named in board.toml's [artifacts.<name>].
         name: String,
+        /// One of the artifact's `statuses`, in any case; omit it to print the current status.
         word: Option<String>,
+        /// The ticket (default: $LANES_TICKET, which Lanes sets in every session).
         #[arg(long)]
         ticket: Option<String>,
     },
@@ -120,6 +141,10 @@ pub fn run(cli: &Cli, command: &Command) -> Result<()> {
         Command::Board => board_cli::board_summary(&home),
         Command::Spend { ticket } => spend::report::run(&home, ticket.as_deref()),
         Command::Config { action } => board_cli::config(&home, action),
+        Command::Guide => {
+            println!("{GUIDE}");
+            Ok(())
+        }
     }
 }
 
@@ -248,6 +273,36 @@ mod tests {
             Some(Command::Artifact { action: ArtifactAction::Set { ref name, ref value, ref ticket } })
                 if name == "branch" && value.as_deref() == Some("feat/x") && ticket.as_deref() == Some("T-1")
         ));
+    }
+
+    #[test]
+    fn every_command_and_argument_has_help() {
+        use clap::CommandFactory;
+        fn undocumented(command: &clap::Command, path: &str, found: &mut Vec<String>) {
+            let path = format!("{path} {}", command.get_name());
+            if command.get_about().is_none() {
+                found.push(path.clone());
+            }
+            for arg in command.get_arguments().filter(|a| !matches!(a.get_id().as_str(), "help" | "version")) {
+                if arg.get_help().is_none() && arg.get_long_help().is_none() {
+                    found.push(format!("{path} <{}>", arg.get_id()));
+                }
+            }
+            for sub in command.get_subcommands().filter(|s| s.get_name() != "help") {
+                undocumented(sub, &path, found);
+            }
+        }
+        let mut found = Vec::new();
+        undocumented(&Cli::command(), "", &mut found);
+        assert!(found.is_empty(), "add a doc comment to: {found:?}");
+    }
+
+    #[test]
+    fn the_guide_is_a_subcommand_and_covers_the_essentials() {
+        assert!(matches!(Cli::try_parse_from(["lanes", "guide"]).unwrap().command, Some(Command::Guide)));
+        for topic in ["## A ticket's journey", "## Artifacts and statuses", "## Automated columns", "## The board assistant", "## Where next"] {
+            assert!(GUIDE.contains(topic), "guide lost '{topic}'");
+        }
     }
 
     #[test]
