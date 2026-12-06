@@ -161,14 +161,43 @@ permission_mode = "plan"
 | `done` | `true` marks the column where tickets are finished: their panel offers **Finish & clean up** (automatically on arrival with `cleanup_on_done`), and `lanes spend` counts them as finished. Several columns can set it. If none does, the last column is the done column, so columns after Done (a sandbox, say) need one column marked `done`. |
 | `artifacts` | The artifacts that matter to tickets in this column, besides the ones it consumes and produces, e.g. `["research"]`. Others are hidden from its cards' **Status** list and the **Other** group of the Artifacts tab, so separate workflows on one board (an R&D column, a peer-review column, a main pipeline) don't show each other's artifacts. Unset: every artifact shows. |
 | `message` | Template for a new session's first message, instead of the ticket brief (which then goes in the system prompt). Use it to run a skill or slash command: `"/code-review {{ artifacts.branch }}"`. In wait columns it is typed in unsent; otherwise it is sent. See [Automated columns](#automated-columns). |
-| `auto_start` | `true` starts the session as soon as a ticket arrives, whether you, the assistant or the CLI moved it. Implies `start = "prompt"`, and re-entry messages are sent rather than drafted. |
+| `auto_start` | `true` starts the session as soon as a ticket arrives, whether you, the assistant or the CLI moved it or created it there. Implies `start = "prompt"`, and re-entry messages are sent rather than drafted. |
 | `auto_handoff` | `true` moves the ticket on by itself when the session finishes a turn with its outputs written. See [Automated columns](#automated-columns). |
 | `next` | Where auto handoff sends tickets; defaults to the column to the right. |
 | `route` | Status word → column, overriding `next`, e.g. `{ "NOT OKAY" = "dev" }`. Each word must be a status of something the column produces. |
 | `max_loops` | How many times auto handoff may send a ticket back to an earlier column before stopping for a person (default 3). A move you make yourself resets the count. |
+| `session_group` | Columns with the same group share one session per ticket. See [Shared sessions](#shared-sessions). |
 | `[[columns.actions]]` | Action buttons shown on tickets in this column. |
 
 Model, effort, permission mode and extra arguments are passed again on every launch, including resumes. The prompt is fixed when a session is created: editing a column's prompt affects new sessions only.
+
+### Shared sessions
+
+By default each column gets its own session per ticket. Give columns the same `session_group` and they share one: a ticket entering any of them resumes the same conversation, so a later stage keeps everything an earlier one learned.
+
+```toml
+[[columns]]
+id = "auto-dev"
+cwd = "~/projects/my-app"
+auto_start = true
+auto_handoff = true
+session_group = "dev"
+
+[[columns]]
+id = "review"
+# ...its own session
+
+[[columns]]
+id = "manual-dev"
+cwd = "~/projects/my-app"
+session_group = "dev"           # picks up the auto-dev conversation
+```
+
+- **New stage, same conversation.** The system prompt is the one the session started with, so when the ticket enters a different column of the group, the resumed session gets a message with that column's prompt and stage outputs, any inputs that changed, and its `message` if it has one. In wait columns it is typed in unsent; otherwise it is sent. A session still running is told the same way, when the ticket arrives in an `auto_start` column or when you open it.
+- **Per-column settings still apply.** Model, effort, permission mode and extra arguments come from the column the ticket is in, on every launch. The folder is the one the session was created in.
+- **Outputs and auto handoff** count what the session writes towards the column it was last entered in.
+- **Start fresh** replaces the group's session for every column in it. The transcript picker shows the session once, under the group's name.
+- The group name can be any word, but not the id of a column outside the group. Every column in a group needs a `cwd`. A column that already had sessions keeps them when it joins a group.
 
 ### Automated columns
 
@@ -186,7 +215,7 @@ auto_handoff = true
 route = { "NOT OKAY" = "dev" }  # OKAY goes on to the next column
 ```
 
-- **Auto start.** When a ticket arrives, Lanes starts or resumes the column's session without focusing it. A new session gets `message` (or the brief) as its first message. A resumed one gets the re-entry note if its inputs changed, else `message` again (or a note to redo the stage), so a ticket coming back for another review is reviewed again.
+- **Auto start.** When a ticket arrives, moved or created there, Lanes starts or resumes the column's session without focusing it. This happens while the app is running; tickets already waiting in the column when the app opens are left for you to start. A new session gets `message` (or the brief) as its first message. A resumed one gets the re-entry note if its inputs changed, else `message` again (or a note to redo the stage), so a ticket coming back for another review is reviewed again.
 - **Auto handoff.** When the session finishes a turn (Claude Code's `Stop` hook), Lanes checks the outputs: every required one must exist, each with statuses must have one set during this visit, and something must have been written during this visit. If so, the ticket moves to the column the first matching `route` status names, else to `next`. If not, Lanes sends the `handoff` message once; if the next turn still ends without them, it stops, notifies you and notes why on the timeline.
 - **Loops.** A ticket sent back more than `max_loops` times in a row by auto handoff stops for you instead.
 - **What stops automation.** Permission prompts (pick a `permission_mode` that suits unattended work), sessions in external terminals that need a nudge (Lanes can't type into them), and the app not running: auto handoff happens in the app, so a session that finishes while Lanes is closed waits for you.

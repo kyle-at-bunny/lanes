@@ -135,6 +135,17 @@ impl Board {
         Ok(message)
     }
 
+    /// Whether the ticket's session, shared through a `session_group`, was last entered in another column than the ticket's.
+    pub fn changed_stage_in_session(&self, ticket: &Ticket) -> bool {
+        let entered = self.config.session_of(ticket, &ticket.column).and_then(|record| record.column.as_deref());
+        entered.is_some_and(|column| column != ticket.column)
+    }
+
+    /// Whether messages for this column's sessions are typed in for the user to send, rather than sent.
+    pub fn drafts_messages(&self, column_id: &str) -> bool {
+        self.config.column(column_id).is_some_and(|column| self.launcher().can_draft(column))
+    }
+
     /// Whether tickets arriving in this column start their session by themselves.
     pub fn starts_automatically(&self, column_id: &str) -> bool {
         self.config.column(column_id).is_some_and(|c| c.auto_start)

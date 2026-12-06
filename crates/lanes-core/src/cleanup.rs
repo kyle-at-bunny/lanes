@@ -76,11 +76,16 @@ fn remove_worktrees(home: &LanesHome, plan: &CleanupPlan, report: &mut CleanupRe
     Ok(())
 }
 
-/// One cleanup command per column the ticket had a session in, run in that session's folder.
+/// One cleanup command per column the ticket had a session in, run in that session's folder; columns sharing a
+/// session through a `session_group` run the same command once.
 fn cleanup_commands(home: &LanesHome, config: &BoardConfig, ticket: &Ticket) -> Result<Vec<PreparedAction>> {
     let mut commands = Vec::new();
+    let mut seen = std::collections::HashSet::new();
     for column in &config.columns {
-        let (Some(command), Some(record)) = (&column.cleanup, ticket.session(&column.id)) else { continue };
+        let (Some(command), Some(record)) = (&column.cleanup, config.session_of(ticket, &column.id)) else { continue };
+        if !seen.insert((record.id, command.clone())) {
+            continue;
+        }
         let action = ActionDef { label: format!("{} cleanup", column.title()), command: command.clone(), cwd: Some(record.cwd.to_string_lossy().into_owned()) };
         let mut as_column = ticket.clone();
         as_column.column = column.id.clone();

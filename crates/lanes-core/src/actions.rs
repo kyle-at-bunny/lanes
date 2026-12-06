@@ -32,7 +32,7 @@ pub fn prepare(home: &LanesHome, config: &BoardConfig, ticket: &Ticket, action: 
         Some(column) => workdir::resolve(ticket, column)?,
         None => None,
     };
-    let default_cwd = ticket.session(&ticket.column).map(|record| record.cwd.clone()).or(resolved).unwrap_or_else(|| home.root().to_path_buf());
+    let default_cwd = config.session_of(ticket, &ticket.column).map(|record| record.cwd.clone()).or(resolved).unwrap_or_else(|| home.root().to_path_buf());
     let env = Environment::new();
     let ctx = context! {
         ticket => context! {

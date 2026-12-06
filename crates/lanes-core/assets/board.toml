@@ -88,6 +88,7 @@ produces = ["review_notes"]
 # auto_handoff = true
 # route = { "NOT OKAY" = "dev" }                    # status → column; others go to `next` (default: the next column)
 # max_loops = 3                                     # automatic trips back before it stops for a person
+# session_group = "dev"                             # columns with the same group share one session per ticket
 
 [[columns]]
 id = "qa"

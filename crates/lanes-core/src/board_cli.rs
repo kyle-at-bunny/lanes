@@ -27,7 +27,7 @@ pub enum TicketAction {
         /// The ticket's id, e.g. T-001 or PROJ-12.
         id: String,
     },
-    /// Create a ticket (in the first column unless --column is given).
+    /// Create a ticket (in the first column unless --column is given). In an auto_start column its session starts by itself, while the app runs.
     Create {
         /// The ticket's title, shown on its card.
         title: String,
@@ -169,9 +169,7 @@ pub fn ticket(home: &LanesHome, action: &TicketAction) -> Result<()> {
             let column = column.clone().unwrap_or_else(|| board.config.first_column().id.clone());
             require_column(&board.config, &column)?;
             let changes = TicketChanges::parse(&board.config, settings)?;
-            let mut ticket = board.tickets.create(id.as_deref(), title, description, &column)?;
-            changes.apply(&board.config, &mut ticket)?;
-            board.tickets.save(&ticket)?;
+            let ticket = board.tickets.create_with(id.as_deref(), title, description, &column, |ticket| changes.apply(&board.config, ticket))?;
             format!("created {} in {}", ticket.id, board.column_title(&column))
         }
         TicketAction::Move { id, column, force, before } => move_ticket(&board, id, column, *force, before.as_deref())?,

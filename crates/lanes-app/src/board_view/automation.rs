@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use gpui_kit::component::WindowExt;
 use gpui_kit::component::notification::Notification;
 use gpui_kit::*;
-use lanes_core::automation::Handoff;
+use lanes_core::automation::{self, Handoff};
 use lanes_core::state::AgentStatus;
 use lanes_core::ticket::Ticket;
 
@@ -14,16 +14,10 @@ use super::LanesApp;
 use crate::terminal_view::TerminalView;
 
 impl LanesApp {
-    /// Starts the session of every ticket that moved into an `auto_start` column since the last reload, by anyone;
+    /// Starts the session of every ticket moved or created into an `auto_start` column since the last reload, by anyone;
     /// a session still running there gets its re-entry message instead.
-    pub(super) fn start_arrivals(&mut self, previous: &HashMap<String, String>, window: &mut Window, cx: &mut Context<Self>) {
-        let arrivals: Vec<String> = self
-            .tickets
-            .iter()
-            .filter(|t| previous.get(&t.id).is_some_and(|column| *column != t.column) && self.board.starts_automatically(&t.column))
-            .map(|t| t.id.clone())
-            .collect();
-        for ticket_id in arrivals {
+    pub(super) fn start_arrivals(&mut self, previous: Option<&HashMap<String, String>>, window: &mut Window, cx: &mut Context<Self>) {
+        for ticket_id in automation::arrivals(&self.board.config, previous, &self.tickets) {
             match self.running_terminal(&ticket_id, cx) {
                 Some(terminal) => self.reenter_running(&ticket_id, terminal, window, cx),
                 None => self.launch_session(&ticket_id, false, window, cx),
@@ -31,13 +25,16 @@ impl LanesApp {
         }
     }
 
-    fn running_terminal(&self, ticket_id: &str, cx: &App) -> Option<Entity<TerminalView>> {
+    pub(super) fn running_terminal(&self, ticket_id: &str, cx: &App) -> Option<Entity<TerminalView>> {
         let terminal = self.ticket(ticket_id).and_then(|t| self.live_terminal(t))?;
         (!terminal.read(cx).session.has_exited()).then_some(terminal)
     }
 
-    fn reenter_running(&mut self, ticket_id: &str, terminal: Entity<TerminalView>, window: &mut Window, cx: &mut Context<Self>) {
+    /// Gives a running session its re-entry message: typed in for the user in wait columns, otherwise sent.
+    pub(super) fn reenter_running(&mut self, ticket_id: &str, terminal: Entity<TerminalView>, window: &mut Window, cx: &mut Context<Self>) {
+        let draft = self.ticket(ticket_id).is_some_and(|t| self.board.drafts_messages(&t.column));
         match self.board.reenter_running_session(ticket_id) {
+            Ok(Some(message)) if draft => terminal.read(cx).type_text(&message),
             Ok(Some(message)) => terminal.read(cx).send_text(&message),
             Ok(None) => {}
             Err(err) => self.notify_error(&err, window, cx),
@@ -60,7 +57,7 @@ impl LanesApp {
     fn tickets_that_just_finished_a_turn(&mut self) -> Vec<Ticket> {
         let mut finished = Vec::new();
         for ticket in &self.tickets {
-            let Some(record) = ticket.session(&ticket.column) else { continue };
+            let Some(record) = self.board.config.session_of(ticket, &ticket.column) else { continue };
             let Some(state) = self.board.states.hook(&record.id) else { continue };
             let previous = self.auto_seen.insert(record.id, state.status);
             if state.status == AgentStatus::Idle && previous.is_some_and(|p| p != AgentStatus::Idle) {

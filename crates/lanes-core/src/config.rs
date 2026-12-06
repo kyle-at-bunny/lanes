@@ -8,6 +8,7 @@ use crate::agent::AgentKind;
 use crate::defaults;
 use crate::paths::{LanesHome, write_atomic};
 pub use crate::spend::{SpendConfig, SpendMode};
+use crate::ticket::{SessionRecord, Ticket};
 
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
 /// A Lanes board: board.toml in the board folder (~/.lanes by default).
@@ -263,6 +264,9 @@ pub struct ColumnDef {
     /// How many times auto handoff may send a ticket back to an earlier column before stopping for a person (default 3).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_loops: Option<u32>,
+    /// Columns with the same group share one session per ticket: a ticket arriving in another column of the group resumes that conversation, with this column's instructions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_group: Option<String>,
 }
 
 /// A user-triggered command button; `command` and `cwd` are minijinja templates.
@@ -450,6 +454,17 @@ impl BoardConfig {
         }
     }
 
+    /// Where a ticket's session for this column is kept: its `session_group`, else the column's own id.
+    pub fn session_key<'a>(&'a self, column_id: &'a str) -> &'a str {
+        self.column(column_id).and_then(|c| c.session_group.as_deref()).unwrap_or(column_id)
+    }
+
+    /// The ticket's session for this column, shared with the rest of its session group. A session the column had
+    /// before it joined a group is still found.
+    pub fn session_of<'t>(&self, ticket: &'t Ticket, column_id: &str) -> Option<&'t SessionRecord> {
+        ticket.session(self.session_key(column_id)).or_else(|| ticket.session(column_id))
+    }
+
     pub fn first_column(&self) -> &ColumnDef {
         &self.columns[0]
     }
@@ -465,6 +480,7 @@ impl BoardConfig {
         self.check_artifact_refs(&mut problems);
         self.check_artifact_statuses(&mut problems);
         self.check_automation(&mut problems);
+        self.check_session_groups(&mut problems);
         if problems.is_empty() {
             return Ok(());
         }
@@ -522,6 +538,20 @@ impl BoardConfig {
                 if !self.produced_statuses(column).any(|status| status.eq_ignore_ascii_case(word)) {
                     problems.push(format!("column '{id}' routes on '{word}', which isn't a status of anything it produces"));
                 }
+            }
+        }
+    }
+
+    fn check_session_groups(&self, problems: &mut Vec<String>) {
+        for column in &self.columns {
+            let Some(group) = &column.session_group else { continue };
+            let id = &column.id;
+            if group.trim().is_empty() {
+                problems.push(format!("column '{id}' has an empty session_group"));
+            } else if !column.has_session() {
+                problems.push(format!("column '{id}' has a session_group but no cwd, so it runs no session"));
+            } else if self.column(group).is_some_and(|other| other.session_group.as_ref() != Some(group)) {
+                problems.push(format!("column '{id}' has session_group '{group}', which is the id of a column outside the group; pick another name"));
             }
         }
     }
@@ -695,6 +725,20 @@ id = "a"
         assert_eq!(config.column("qa").unwrap().start_mode(&config.defaults), StartMode::Prompt);
         let prompting = BoardConfig::parse("[defaults]\nstart = \"prompt\"\n[[columns]]\nid = \"a\"\n").unwrap();
         assert_eq!(prompting.column("a").unwrap().start_mode(&prompting.defaults), StartMode::Prompt);
+    }
+
+    #[test]
+    fn session_groups_share_a_key_and_are_checked() {
+        let board = |auto: &str, manual: &str| {
+            format!("[[columns]]\nid = \"auto-dev\"\ncwd = \"~\"\n{auto}\n[[columns]]\nid = \"review\"\ncwd = \"~\"\n[[columns]]\nid = \"manual-dev\"\n{manual}\n")
+        };
+        let config = BoardConfig::parse(&board("session_group = \"dev\"", "cwd = \"~\"\nsession_group = \"dev\"")).unwrap();
+        assert_eq!((config.session_key("auto-dev"), config.session_key("manual-dev"), config.session_key("review")), ("dev", "dev", "review"));
+
+        let problems = |auto: &str, manual: &str| format!("{:#}", BoardConfig::parse(&board(auto, manual)).unwrap_err());
+        assert!(problems("session_group = \"dev\"", "session_group = \"dev\"").contains("'manual-dev' has a session_group but no cwd"));
+        assert!(problems("session_group = \"review\"", "cwd = \"~\"").contains("which is the id of a column outside the group"));
+        assert!(problems("session_group = \" \"", "cwd = \"~\"").contains("empty session_group"));
     }
 
     #[test]

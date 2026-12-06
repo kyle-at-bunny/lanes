@@ -50,7 +50,8 @@ impl SessionLauncher<'_> {
     pub fn prepare(&self, ticket: &mut Ticket, column_id: &str) -> Result<LaunchSpec> {
         let column = self.config.column(column_id).with_context(|| format!("unknown column '{column_id}'"))?;
         ensure!(column.has_session(), "column '{column_id}' has no cwd, so it does not run sessions");
-        let spec = match ticket.session(column_id).cloned() {
+        self.adopt_ungrouped_session(ticket, column);
+        let spec = match self.config.session_of(ticket, column_id).cloned() {
             Some(record) if self.conversation_lost(&record) => self.restart_spec(ticket, column, &record)?,
             Some(record) => self.resume_spec(ticket, column, &record)?,
             None => self.new_spec(ticket, column)?,
@@ -74,7 +75,7 @@ impl SessionLauncher<'_> {
 
     /// Replaces the stage's session with a new one whose brief includes the previous session's summary.
     pub fn start_fresh(&self, ticket: &mut Ticket, column_id: &str) -> Result<LaunchSpec> {
-        let retired = ticket.retire_session(column_id).with_context(|| format!("{} has no session in '{column_id}' to replace", ticket.id))?;
+        let retired = ticket.retire_session(self.config.session_key(column_id)).with_context(|| format!("{} has no session in '{column_id}' to replace", ticket.id))?;
         timeline::record(
             self.home,
             &ticket.id,
@@ -176,6 +177,10 @@ impl SessionLauncher<'_> {
     fn reentry_message(&self, ticket: &Ticket, column: &ColumnDef, record: &SessionRecord) -> Result<Option<String>> {
         let changed = self.changed_inputs(ticket, column, record)?;
         let prompts = self.prompts(ticket, column);
+        if let Some(previous) = record.column.as_deref().filter(|previous| *previous != column.id) {
+            let previous = self.config.column(previous).map_or(previous, ColumnDef::title);
+            return Ok(Some(prompts.stage_change(previous, ticket.last_arrival_from(), &changed)?));
+        }
         if !changed.is_empty() {
             return Ok(Some(prompts.reentry(ticket.last_arrival_from(), &changed)?));
         }
@@ -184,7 +189,7 @@ impl SessionLauncher<'_> {
     }
 
     /// Wait mode leaves a message as an editable draft; an external terminal can't be typed into, so it is sent instead.
-    fn can_draft(&self, column: &ColumnDef) -> bool {
+    pub fn can_draft(&self, column: &ColumnDef) -> bool {
         self.config.defaults.terminal == TerminalMode::Embedded && column.start_mode(&self.config.defaults) == StartMode::Wait
     }
 
@@ -282,7 +287,8 @@ impl SessionLauncher<'_> {
     /// For a stage session still running when its ticket comes back: the message to send it, recorded as an entry like a resume.
     pub fn reenter_running(&self, ticket: &mut Ticket, column_id: &str) -> Result<Option<String>> {
         let column = self.config.column(column_id).with_context(|| format!("unknown column '{column_id}'"))?;
-        let record = ticket.session(column_id).cloned().with_context(|| format!("{} has no session in '{column_id}'", ticket.id))?;
+        self.adopt_ungrouped_session(ticket, column);
+        let record = self.config.session_of(ticket, column_id).cloned().with_context(|| format!("{} has no session in '{column_id}'", ticket.id))?;
         let message = self.reentry_message(ticket, column, &record)?;
         self.refresh_entry(ticket, column)?;
         timeline::record(self.home, &ticket.id, EventKind::SessionResumed, column.title())?;
@@ -291,7 +297,7 @@ impl SessionLauncher<'_> {
 
     fn record_entry(&self, ticket: &mut Ticket, column: &ColumnDef, spec: &LaunchSpec) -> Result<()> {
         let now = now_unix();
-        ticket.sessions.entry(column.id.clone()).or_insert_with(|| SessionRecord {
+        ticket.sessions.entry(self.config.session_key(&column.id).to_string()).or_insert_with(|| SessionRecord {
             id: spec.session_id,
             cwd: spec.cwd.clone(),
             created_at: now,
@@ -299,16 +305,29 @@ impl SessionLauncher<'_> {
             input_hashes: Default::default(),
             agent: spec.agent,
             agent_session_id: spec.agent_session_id.clone(),
+            column: None,
         });
         self.refresh_entry(ticket, column)
+    }
+
+    /// Files a session the column had before it joined a `session_group` under the group, so the group shares it.
+    fn adopt_ungrouped_session(&self, ticket: &mut Ticket, column: &ColumnDef) {
+        let key = self.config.session_key(&column.id);
+        if key == column.id || ticket.sessions.contains_key(key) {
+            return;
+        }
+        if let Some(record) = ticket.sessions.remove(&column.id) {
+            ticket.sessions.insert(key.to_string(), record);
+        }
     }
 
     /// Marks the stage's session as entered now, with the inputs it sees, so re-entry and auto handoff compare against this visit.
     fn refresh_entry(&self, ticket: &mut Ticket, column: &ColumnDef) -> Result<()> {
         let input_hashes = ArtifactStore::new(self.home, self.config, &ticket.id).snapshot(column.consumed().map(|a| a.name))?;
-        if let Some(record) = ticket.sessions.get_mut(&column.id) {
+        if let Some(record) = ticket.sessions.get_mut(self.config.session_key(&column.id)) {
             record.last_entered_at = now_unix();
             record.input_hashes = input_hashes;
+            record.column = Some(column.id.clone());
         }
         Ok(())
     }
@@ -370,6 +389,43 @@ consumes = ["plan", "notes?"]
 "#
         );
         (dir, home.clone(), BoardConfig::parse(&board).unwrap())
+    }
+
+    fn grouped(config: &mut BoardConfig, columns: &[&str]) {
+        config.columns.iter_mut().filter(|c| columns.contains(&c.id.as_str())).for_each(|c| c.session_group = Some("work".into()));
+    }
+
+    #[test]
+    fn a_session_group_shares_one_session_and_tells_it_about_each_new_stage() {
+        let (_dir, home, mut config) = fixture();
+        grouped(&mut config, &["plan", "dev"]);
+        let mut ticket = TicketStore::new(home.clone()).create(Some("T-20"), "Shared", "", "plan").unwrap();
+        let launcher = SessionLauncher { home: &home, config: &config, lanes_exe: Path::new("lanes") };
+        let plan = launcher.prepare(&mut ticket, "plan").unwrap();
+        assert!(ticket.session("plan").is_none() && ticket.session("work").is_some_and(|r| r.column.as_deref() == Some("plan")));
+
+        ticket.move_to("dev");
+        let dev = launcher.prepare(&mut ticket, "dev").unwrap();
+        assert_eq!((dev.kind, dev.session_id), (LaunchKind::Resume, plan.session_id));
+        assert!(!dev.args.iter().any(|a| a == "plan"), "dev's own permission mode, not plan's: {:?}", dev.args);
+        let note = dev.args.last().unwrap();
+        assert!(note.contains("has moved to the dev stage (from plan)") && note.contains("continues from the plan stage"), "{note}");
+        assert_eq!(config.session_of(&ticket, "dev").unwrap().column.as_deref(), Some("dev"));
+
+        let again = launcher.prepare(&mut ticket, "dev").unwrap();
+        assert!(!again.args.last().unwrap().contains("has moved to"), "same stage again is an ordinary resume");
+    }
+
+    #[test]
+    fn a_column_joining_a_session_group_keeps_its_session() {
+        let (_dir, home, mut config) = fixture();
+        let mut ticket = TicketStore::new(home.clone()).create(Some("T-21"), "Before groups", "", "dev").unwrap();
+        let before = SessionLauncher { home: &home, config: &config, lanes_exe: Path::new("lanes") }.prepare(&mut ticket, "dev").unwrap();
+
+        grouped(&mut config, &["plan", "dev"]);
+        let after = SessionLauncher { home: &home, config: &config, lanes_exe: Path::new("lanes") }.prepare(&mut ticket, "dev").unwrap();
+        assert_eq!((after.kind, after.session_id), (LaunchKind::Resume, before.session_id));
+        assert!(ticket.session("dev").is_none() && ticket.session("work").is_some());
     }
 
     #[test]

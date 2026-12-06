@@ -53,7 +53,7 @@ impl LanesApp {
 
     /// Before a stage's first session: warns that the ticket's agent can't keep a plan column read-only.
     pub(super) fn render_plan_mode_warning(&self, ticket: &Ticket, cx: &App) -> Option<AnyElement> {
-        if ticket.session(&ticket.column).is_some() {
+        if self.board.config.session_of(ticket, &ticket.column).is_some() {
             return None;
         }
         let column = self.board.config.column(&ticket.column)?;
@@ -69,7 +69,7 @@ impl LanesApp {
 
     /// A tag on the card when the ticket runs a different agent from the board's default.
     fn card_agent_tag(&self, ticket: &Ticket) -> Option<AnyElement> {
-        let kind = ticket.session(&ticket.column).map(|r| r.agent).unwrap_or_else(|| self.board.config.ticket_agent(ticket));
+        let kind = self.board.config.session_of(ticket, &ticket.column).map(|r| r.agent).unwrap_or_else(|| self.board.config.ticket_agent(ticket));
         (kind != self.board.config.defaults.agent).then(|| Tag::secondary().outline().xsmall().child(agent::get(kind).display_name()).into_any_element())
     }
 

@@ -168,6 +168,7 @@ mod tests {
                 input_hashes: Default::default(),
                 agent: Default::default(),
                 agent_session_id: None,
+                column: None,
             },
         );
         assert!(!config.assign_variant(&mut started, &list));

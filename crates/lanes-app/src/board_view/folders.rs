@@ -78,7 +78,8 @@ impl LanesApp {
             Ok(None) => return None,
             Err(err) => format!("invalid folder template: {err:#}"),
         };
-        let session_elsewhere = ticket.session(&ticket.column).filter(|r| r.cwd.display().to_string() != folder).map(|r| r.cwd.display().to_string());
+        let session_elsewhere =
+            self.board.config.session_of(ticket, &ticket.column).filter(|r| r.cwd.display().to_string() != folder).map(|r| r.cwd.display().to_string());
         let has_overrides = ticket.cwd.is_some() || !ticket.column_cwd.is_empty();
         let (edit_id, clear_id) = (ticket.id.clone(), ticket.id.clone());
         Some(

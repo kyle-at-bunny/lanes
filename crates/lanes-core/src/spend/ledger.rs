@@ -111,7 +111,16 @@ mod tests {
     const BOARD: &str = "[[columns]]\nid = \"plan\"\ncwd = \".\"\n[[columns]]\nid = \"dev\"\ncwd = \".\"\n[[columns]]\nid = \"done\"\n";
 
     fn record(id: Uuid) -> SessionRecord {
-        SessionRecord { id, cwd: ".".into(), created_at: 0, last_entered_at: 0, input_hashes: Default::default(), agent: Default::default(), agent_session_id: None }
+        SessionRecord {
+            id,
+            cwd: ".".into(),
+            created_at: 0,
+            last_entered_at: 0,
+            input_hashes: Default::default(),
+            agent: Default::default(),
+            agent_session_id: None,
+            column: None,
+        }
     }
 
     fn usage(read: u64, peak: u64, cold: u64) -> Usage {

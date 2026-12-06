@@ -164,7 +164,7 @@ fn record_hook(home: &LanesHome, kind: AgentKind) -> Result<()> {
 
 /// SessionStart hook output becomes context, so this puts the ticket brief back after compaction.
 fn print_compaction_reminder(home: &LanesHome) -> Result<()> {
-    let (Ok(ticket), Ok(column)) = (std::env::var(TICKET_ENV), std::env::var(COLUMN_ENV)) else {
+    let (Ok(ticket), Some(column)) = (std::env::var(TICKET_ENV), session_column(home)) else {
         return Ok(());
     };
     let board = Board::open(home.clone(), std::env::current_exe()?)?;
@@ -180,7 +180,7 @@ fn record_artifact_edit(home: &LanesHome, edited: Option<&str>) -> Result<()> {
         return Ok(());
     };
     let config = BoardConfig::load(home)?;
-    let column = std::env::var(COLUMN_ENV).ok();
+    let column = session_column(home);
     ArtifactStore::new(home, &config, &ticket).record_file_write(Path::new(path), column.as_deref())?;
     Ok(())
 }
@@ -190,7 +190,7 @@ fn record_worktrees(home: &LanesHome, command: Option<(&str, &str)>) -> Result<(
     let (Some((command, cwd)), Ok(ticket)) = (command, std::env::var(TICKET_ENV)) else {
         return Ok(());
     };
-    let column = std::env::var(COLUMN_ENV).ok();
+    let column = session_column(home);
     crate::worktrees::record_from_command(home, &ticket, column.as_deref(), command, Path::new(cwd))
 }
 
@@ -219,7 +219,7 @@ fn artifact(home: &LanesHome, action: &ArtifactAction) -> Result<()> {
                 None | Some("-") => read_stdin()?,
                 Some(value) => value.to_string(),
             };
-            let column = std::env::var(COLUMN_ENV).ok();
+            let column = session_column(home);
             ArtifactStore::new(home, &config, &ticket).write_by(name, &value, column.as_deref())?;
             println!("saved artifact '{name}' for ticket {ticket}");
         }
@@ -235,7 +235,7 @@ fn artifact(home: &LanesHome, action: &ArtifactAction) -> Result<()> {
             let store = crate::artifact_status::StatusStore::new(home, &config, &ticket);
             match word {
                 Some(word) => {
-                    let column = std::env::var(COLUMN_ENV).ok();
+                    let column = session_column(home);
                     let word = store.set(name, word, column.as_deref())?;
                     println!("set {name} status to {word} for ticket {ticket}");
                 }
@@ -244,6 +244,19 @@ fn artifact(home: &LanesHome, action: &ArtifactAction) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// The stage the calling session is working in: its `LANES_COLUMN`, or for a session shared by a `session_group`,
+/// the column it was last entered in, since a running process keeps the column it was launched from.
+fn session_column(home: &LanesHome) -> Option<String> {
+    let launched = std::env::var(COLUMN_ENV).ok()?;
+    let entered = || -> Option<String> {
+        let config = BoardConfig::load(home).ok()?;
+        config.column(&launched)?.session_group.as_ref()?;
+        let ticket = crate::ticket::TicketStore::new(home.clone()).load(&std::env::var(TICKET_ENV).ok()?).ok()?;
+        config.session_of(&ticket, &launched)?.column.clone()
+    };
+    entered().or(Some(launched))
 }
 
 fn resolve_ticket(explicit: Option<&str>) -> Result<String> {

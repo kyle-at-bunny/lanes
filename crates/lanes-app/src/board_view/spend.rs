@@ -59,7 +59,7 @@ impl LanesApp {
         if !self.board.config.spend.is_lean(ticket) {
             return None;
         }
-        let record = ticket.session(&ticket.column)?;
+        let record = self.board.config.session_of(ticket, &ticket.column)?;
         let summary_ready = self.board.has_fresh_summary(ticket, record.last_entered_at);
         let (handoff_id, fresh_id) = (ticket.id.clone(), ticket.id.clone());
         let row = h_flex()
@@ -89,7 +89,7 @@ impl LanesApp {
 
     /// A card hint once a lean session's context passes `[spend] nudge_at`.
     pub(super) fn nudge_label(&self, ticket: &Ticket, cx: &App) -> Option<impl IntoElement> {
-        let tokens = ticket.session(&ticket.column).and_then(|r| self.board.states.status(&r.id)).and_then(|s| s.context_tokens);
+        let tokens = self.board.config.session_of(ticket, &ticket.column).and_then(|r| self.board.states.status(&r.id)).and_then(|s| s.context_tokens);
         if !self.board.config.spend.should_nudge(ticket, tokens) {
             return None;
         }

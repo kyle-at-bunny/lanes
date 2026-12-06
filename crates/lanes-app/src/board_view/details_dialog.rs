@@ -72,7 +72,7 @@ impl LanesApp {
         if !choices.is_empty() {
             return v_flex().gap_2().children(choices).into_any_element();
         }
-        let kind = ticket.session(&ticket.column).map(|r| r.agent).unwrap_or_else(|| self.board.config.ticket_agent(ticket));
+        let kind = self.board.config.session_of(ticket, &ticket.column).map(|r| r.agent).unwrap_or_else(|| self.board.config.ticket_agent(ticket));
         let lean = if self.board.config.spend.is_lean(ticket) { ", lean sessions" } else { "" };
         let reason = if ticket.has_had_session() { " (fixed once the first session started)" } else { "" };
         muted(&format!("{}{lean}{reason}", agent::get(kind).display_name()), cx.theme())

@@ -90,6 +90,11 @@ GitHub MCP server), use them to read work items.
   - `next`: where auto handoff sends tickets (default: the column to the right).
   - `route`: status word → column, overriding `next`, e.g. `route = { "NOT OKAY" = "dev" }`.
   - `max_loops`: automatic trips back to an earlier column before it stops for a person (default 3).
+- `session_group` (per column): columns with the same group share one session per ticket, e.g. an automated
+  `auto-dev` column and a manual `manual-dev` column both with `session_group = "dev"`, so a ticket going
+  auto-dev → review → manual-dev resumes the auto-dev conversation. Entering another column of the group, the session
+  is sent that column's prompt and stage outputs. Each column keeps its own model, effort and permission mode. The
+  group name must not be the id of a column outside the group, and every grouped column needs a `cwd`.
 - `[artifacts.<name>]` has `type = "file"`, `"text"` or `"html"`, a `description`, optional `inline = true` (markdown files only), and optional `statuses = ["PASSED", "FAILED"]`: the one-word outcomes its stage picks from, shown in the Status list on each board card. The producing stage's prompt tells its agent to set one with `artifact status`; sessions started before `statuses` was added don't have that instruction, so tell the user to ask them or set it with the command. Set `good = [...]` and `bad = [...]` (each a subset of `statuses`) to choose which words show green and red; unclassified words fall back to a built-in list (DONE, PASSED, MERGED, OKAY, APPROVED green; FAILED, NOT OKAY, BLOCKED, CHANGES red) and otherwise show blue. HTML artifacts are self-contained pages the user opens in their browser.
 - `[defaults]` holds board-wide settings:
   - `model`, `effort` and `start` for every column;
@@ -152,7 +157,8 @@ or wants a column that just runs a skill:
 
 **How it behaves**
 - **Auto start** (`auto_start = true`). Whenever a ticket arrives (moved by the user, by you with `ticket move`, or by
-  auto handoff), Lanes starts the column's session in the background.
+  auto handoff) or is created there (`ticket create --column`), Lanes starts the column's session in the background,
+  while the app is running. Tickets already waiting there when the app opens are left alone.
   - A new session gets `message` (or the ticket brief) as its first message, already sent: auto_start columns always
     behave as `start = "prompt"`.
   - If the ticket had a session there before, Lanes resumes it, or types into it if it is still running, and sends the

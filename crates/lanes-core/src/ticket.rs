@@ -85,6 +85,9 @@ pub struct SessionRecord {
     /// The agent's own id for the session, when it differs from `id`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent_session_id: Option<String>,
+    /// The column the session was last entered in, so a session shared by a `session_group` knows when it changes stage.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub column: Option<String>,
 }
 
 impl SessionRecord {
@@ -99,8 +102,9 @@ impl Ticket {
         self.sessions.values().map(|record| record.agent)
     }
 
-    pub fn session(&self, column: &str) -> Option<&SessionRecord> {
-        self.sessions.get(column)
+    /// The session stored under this key: a column id, or a `session_group`; most callers want `BoardConfig::session_of`.
+    pub fn session(&self, key: &str) -> Option<&SessionRecord> {
+        self.sessions.get(key)
     }
 
     pub fn move_to(&mut self, column: &str) {
@@ -242,11 +246,17 @@ impl TicketStore {
     }
 
     pub fn create(&self, id: Option<&str>, title: &str, description: &str, column: &str) -> Result<Ticket> {
+        self.create_with(id, title, description, column, |_| Ok(()))
+    }
+
+    /// Creates a ticket with `settle` applied before its first save, since an auto start column may launch its
+    /// session as soon as the file appears.
+    pub fn create_with(&self, id: Option<&str>, title: &str, description: &str, column: &str, settle: impl FnOnce(&mut Ticket) -> Result<()>) -> Result<Ticket> {
         let id = match id.map(str::trim).filter(|s| !s.is_empty()) {
             Some(id) => self.validate_new_id(id)?,
             None => self.next_id()?,
         };
-        let ticket = Ticket {
+        let mut ticket = Ticket {
             id,
             title: title.trim().to_string(),
             description: description.trim().to_string(),
@@ -263,6 +273,7 @@ impl TicketStore {
             lean: false,
             rank: None,
         };
+        settle(&mut ticket)?;
         self.save(&ticket)?;
         timeline::record(&self.home, &ticket.id, EventKind::Created, format!("created in {column}"))?;
         Ok(ticket)

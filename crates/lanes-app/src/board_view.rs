@@ -146,6 +146,8 @@ enum CardSession {
 pub struct LanesApp {
     board: Board,
     tickets: Vec<Ticket>,
+    /// False until the first ticket scan, which auto start must not treat as every ticket arriving.
+    tickets_scanned: bool,
     terminals: HashMap<Uuid, Entity<TerminalView>>,
     selected: Option<String>,
     pending_move: Option<PendingMove>,
@@ -206,6 +208,7 @@ impl LanesApp {
         let mut app = Self {
             board,
             tickets: Vec::new(),
+            tickets_scanned: false,
             terminals: HashMap::new(),
             selected: None,
             pending_move: None,
@@ -277,7 +280,7 @@ impl LanesApp {
 
     /// Shows the stage's transcript, read in the background because some agents export it through their CLI.
     fn load_transcript(&mut self, ticket_id: &str, column_id: &str, cx: &mut Context<Self>) {
-        let Some(record) = self.ticket(ticket_id).and_then(|ticket| ticket.session(column_id)).cloned() else {
+        let Some(record) = self.ticket(ticket_id).and_then(|ticket| self.board.config.session_of(ticket, column_id)).cloned() else {
             self.transcript = None;
             return cx.notify();
         };
@@ -380,11 +383,12 @@ impl LanesApp {
     fn reload_tickets(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         match self.board.tickets.scan() {
             Ok(scan) => {
-                let previous: HashMap<String, String> = self.tickets.iter().map(|t| (t.id.clone(), t.column.clone())).collect();
+                let previous = self.tickets_scanned.then(|| self.tickets.iter().map(|t| (t.id.clone(), t.column.clone())).collect());
                 self.tickets = scan.tickets;
+                self.tickets_scanned = true;
                 self.reload_statuses();
                 self.report_unreadable_tickets(scan.unreadable, window, cx);
-                self.start_arrivals(&previous, window, cx);
+                self.start_arrivals(previous.as_ref(), window, cx);
             }
             Err(err) => self.notify_error(&err, window, cx),
         }
@@ -489,9 +493,13 @@ impl LanesApp {
         }
     }
 
-    /// Starts or resumes the session for the ticket's current column; focuses it if it is already running.
+    /// Starts or resumes the session for the ticket's current column; focuses it if it is already running, after
+    /// telling a session shared with another column of its `session_group` about the new stage.
     fn open_session(&mut self, ticket_id: &str, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(terminal) = self.ticket(ticket_id).and_then(|t| self.live_terminal(t)) {
+            if self.ticket(ticket_id).is_some_and(|t| self.board.changed_stage_in_session(t)) && self.running_terminal(ticket_id, cx).is_some() {
+                self.reenter_running(ticket_id, terminal.clone(), window, cx);
+            }
             let handle = terminal.read(cx).focus_handle(cx);
             handle.focus(window, cx);
             return;
@@ -551,13 +559,13 @@ impl LanesApp {
     }
 
     fn live_terminal(&self, ticket: &Ticket) -> Option<Entity<TerminalView>> {
-        let record = ticket.session(&ticket.column)?;
+        let record = self.board.config.session_of(ticket, &ticket.column)?;
         self.terminals.get(&record.id).cloned()
     }
 
     fn card_session(&self, ticket: &Ticket, cx: &App) -> CardSession {
         let has_session = self.board.config.column(&ticket.column).is_some_and(ColumnDef::has_session);
-        let Some(record) = ticket.session(&ticket.column) else {
+        let Some(record) = self.board.config.session_of(ticket, &ticket.column) else {
             return if has_session { CardSession::NotStarted } else { CardSession::None };
         };
         let hook = self.board.states.hook(&record.id).map(|h| h.status);
@@ -593,9 +601,9 @@ impl LanesApp {
             return window.push_notification(Notification::warning("A ticket needs a title"), cx);
         }
         let column = self.board.config.first_column().id.clone();
-        let created = self.board.tickets.create(Some(&id), &title, &description, &column).and_then(|mut ticket| {
+        let created = self.board.tickets.create_with(Some(&id), &title, &description, &column, |ticket| {
             ticket.set_cwd(&folder);
-            self.board.tickets.save(&ticket).map(|()| ticket)
+            Ok(())
         });
         match created {
             Ok(ticket) => {
@@ -854,8 +862,10 @@ impl LanesApp {
         let id = ticket.id.clone();
         let selected = self.selected.as_deref() == Some(ticket.id.as_str());
         let session = self.card_session(ticket, cx);
-        let context = ticket
-            .session(&ticket.column)
+        let context = self
+            .board
+            .config
+            .session_of(ticket, &ticket.column)
             .filter(|r| agent::get(r.agent).capabilities().usage)
             .and_then(|r| self.board.states.status(&r.id))
             .and_then(|s| s.context_used_pct);
@@ -1086,16 +1096,19 @@ impl LanesApp {
     fn render_transcript(&self, ticket: &Ticket, cx: &mut Context<Self>) -> impl IntoElement {
         let loaded = self.transcript.as_ref().filter(|t| t.ticket_id == ticket.id);
         let selected = loaded.map(|t| t.session_id);
+        let mut listed = std::collections::HashSet::new();
         let pickers: Vec<_> = self
             .board
             .config
             .columns
             .iter()
-            .filter_map(|column| ticket.session(&column.id).map(|record| (column, record.id)))
+            .filter_map(|column| self.board.config.session_of(ticket, &column.id).map(|record| (column, record.id)))
+            .filter(|(_, session_id)| listed.insert(*session_id))
             .map(|(column, session_id)| {
                 let ticket_id = ticket.id.clone();
                 let column_id = column.id.clone();
-                let button = Button::new(SharedString::from(format!("transcript-{}", column.id))).label(column.title().to_string()).xsmall();
+                let label = column.session_group.clone().unwrap_or_else(|| column.title().to_string());
+                let button = Button::new(SharedString::from(format!("transcript-{}", column.id))).label(label).xsmall();
                 let button = if selected == Some(session_id) { button.primary() } else { button.ghost() };
                 button.on_click(cx.listener(move |this, _, _, cx| this.load_transcript(&ticket_id, &column_id, cx))).into_any_element()
             })
@@ -1156,7 +1169,7 @@ impl LanesApp {
         let session_id = terminal.map(|t| t.read(cx).session_id);
         let exited = terminal.is_some_and(|t| t.read(cx).session.has_exited());
         let has_session = self.board.config.column(&ticket.column).is_some_and(ColumnDef::has_session);
-        let label = match (terminal.is_some() && !exited, ticket.session(&ticket.column).is_some()) {
+        let label = match (terminal.is_some() && !exited, self.board.config.session_of(ticket, &ticket.column).is_some()) {
             (true, _) => "Focus session",
             (false, true) => "Resume session",
             (false, false) => "Start session",
@@ -1184,7 +1197,7 @@ impl LanesApp {
             .when_some(session_id, |this, id| {
                 this.child(Button::new("suspend").label("Suspend").ghost().small().on_click(cx.listener(move |this, _, _, cx| this.suspend_session(id, cx))))
             })
-            .when_some(ticket.session(&ticket.column).map(|r| r.cwd.clone()), |this, cwd| {
+            .when_some(self.board.config.session_of(ticket, &ticket.column).map(|r| r.cwd.clone()), |this, cwd| {
                 this.child(div().text_xs().text_color(cx.theme().muted_foreground).child(display_path(&cwd.display().to_string(), artifacts::PATH_DISPLAY_CHARS)))
                     .child(Button::new("open-session-folder").label("Open folder").ghost().xsmall().on_click(move |_, _, _| open_path(&cwd)))
             })
@@ -1192,7 +1205,7 @@ impl LanesApp {
 
     fn render_no_session(&self, ticket: &Ticket, column: Option<&ColumnDef>, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let external_live = matches!(self.card_session(ticket, cx), CardSession::Live(_)) && self.board.config.defaults.terminal == TerminalMode::External;
-        let message = match (column.is_some_and(ColumnDef::has_session), ticket.session(&ticket.column)) {
+        let message = match (column.is_some_and(ColumnDef::has_session), self.board.config.session_of(ticket, &ticket.column)) {
             (false, _) => "This column has no session. Drag the ticket to a stage column to work on it.".to_string(),
             (true, Some(_)) if external_live => "This session is running in a Windows Terminal tab (terminal = \"external\").".to_string(),
             (true, Some(record)) => format!("Session {} is parked. Resume it to continue where it left off.", record.id),

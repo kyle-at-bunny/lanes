@@ -42,10 +42,11 @@ Cards show each session's state: working, needs input, your turn, or exited. The
   - **Suspend** stops the session; it resumes later.
   - **Hand off to a fresh session**, then **Start fresh from summary**, replaces a long conversation with a new one seeded from a summary.
 - **Model and settings.** Each column can set `model`, `effort`, `permission_mode` (e.g. `plan` for read-only stages) and extra CLI arguments.
+- **Shared sessions.** Columns with the same `session_group` share one conversation per ticket, so an automated dev column and a manual one can continue the same work. On entering another column of the group, the session gets that column's instructions.
 
 ## Automated columns
 
-- **Auto start.** A column with `auto_start = true` starts its session as soon as a ticket arrives.
+- **Auto start.** A column with `auto_start = true` starts its session as soon as a ticket arrives, whether it was moved there or created there.
 - **Auto handoff.** A column with `auto_handoff = true` moves the ticket on when the session finishes a turn with its outputs written. The ticket goes to the column the status names in `route` (e.g. NOT OKAY → Dev), or else to `next`.
 - **Building pipelines.** Combine them into a pipeline that runs by itself, and leave the columns where you want to sign off as manual. `max_loops` stops endless back-and-forth.
 - **Missing outputs.** If a turn ends without its outputs, Lanes asks the session once and then stops and tells you.

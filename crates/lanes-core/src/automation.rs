@@ -1,5 +1,7 @@
 //! Auto handoff: what happens when a session in an `auto_handoff` column finishes a turn.
 
+use std::collections::HashMap;
+
 use anyhow::Result;
 
 use crate::artifact_status::StatusStore;
@@ -22,7 +24,7 @@ pub enum Handoff {
 /// What auto handoff does for the ticket now, or None when its column doesn't hand off automatically or has no session.
 pub fn decide(home: &LanesHome, config: &BoardConfig, ticket: &Ticket) -> Result<Option<Handoff>> {
     let Some(column) = config.column(&ticket.column).filter(|c| c.auto_handoff) else { return Ok(None) };
-    let Some(record) = ticket.session(&column.id) else { return Ok(None) };
+    let Some(record) = config.session_of(ticket, &column.id) else { return Ok(None) };
     let visit = Visit { home, config, ticket, column, since: record.last_entered_at };
     let missing = visit.missing_outputs()?;
     if !missing.is_empty() {
@@ -46,6 +48,15 @@ pub fn stop_reason(home: &LanesHome, ticket: &Ticket) -> Option<String> {
     let events = timeline::read(home, &ticket.id);
     let stop = events.into_iter().rev().take_while(|e| e.at >= arrived).find(|e| e.kind == EventKind::AutoStopped)?;
     Some(stop.detail)
+}
+
+/// Tickets that arrived in an `auto_start` column since `previous` (each ticket's column then): moved there, or created
+/// there. With no previous scan nothing has arrived, so opening the app doesn't start every waiting ticket.
+pub fn arrivals(config: &BoardConfig, previous: Option<&HashMap<String, String>>, tickets: &[Ticket]) -> Vec<String> {
+    let Some(previous) = previous else { return Vec::new() };
+    let arrived = |ticket: &Ticket| previous.get(&ticket.id).is_none_or(|column| *column != ticket.column);
+    let starts = |ticket: &Ticket| config.column(&ticket.column).is_some_and(|c| c.auto_start);
+    tickets.iter().filter(|t| arrived(t) && starts(t)).map(|t| t.id.clone()).collect()
 }
 
 /// One line describing a column's automation for `lanes board`, or None when it has none.
@@ -252,6 +263,7 @@ cwd = "~"
                 input_hashes: Default::default(),
                 agent: Default::default(),
                 agent_session_id: None,
+                column: None,
             };
             ticket.sessions.insert(ticket.column.clone(), record);
         }
@@ -264,6 +276,18 @@ cwd = "~"
         fn decide(&self, ticket: &Ticket) -> Option<Handoff> {
             decide(&self.home, &self.config, ticket).unwrap()
         }
+    }
+
+    #[test]
+    fn tickets_moved_or_created_into_an_auto_start_column_arrive() {
+        let config = BoardConfig::parse(&BOARD.replace("id = \"qa\"", "id = \"qa\"\nauto_start = true")).unwrap();
+        let f = fixture();
+        let ticket = |id: &str, column: &str| f.tickets.create(Some(id), "t", "", column).unwrap();
+        let tickets = [ticket("MOVED", "qa"), ticket("STAYED", "qa"), ticket("CREATED", "qa"), ticket("ELSEWHERE", "review"), ticket("NEW-DEV", "dev")];
+        let previous: HashMap<String, String> = [("MOVED", "review"), ("STAYED", "qa"), ("ELSEWHERE", "dev")].map(|(id, c)| (id.to_string(), c.to_string())).into();
+
+        assert_eq!(arrivals(&config, Some(&previous), &tickets), ["MOVED", "CREATED"]);
+        assert!(arrivals(&config, None, &tickets).is_empty(), "the first scan starts nothing");
     }
 
     #[test]

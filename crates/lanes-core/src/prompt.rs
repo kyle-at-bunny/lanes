@@ -115,6 +115,29 @@ impl PromptBuilder<'_> {
         Ok(text)
     }
 
+    /// For a session shared by a `session_group`, entered from another column of the group: this stage's
+    /// instructions and outputs (the system prompt still holds the first stage's), changed inputs, then its `message`.
+    pub fn stage_change(&self, previous_stage: &str, from: Option<&str>, changed: &[String]) -> Result<String> {
+        let returned = from.map(|from| format!(" (from {from})")).unwrap_or_default();
+        let mut text = format!(
+            "Ticket {} has moved to the {} stage{returned}. This conversation continues from the {previous_stage} stage; from now on, follow this stage's instructions instead.\n\n",
+            self.ticket.id,
+            self.column.title()
+        );
+        let instructions = self.system_prompt()?;
+        if !instructions.trim().is_empty() {
+            let _ = write!(text, "## {} stage instructions\n\n{}\n\n", self.column.title(), instructions.trim());
+        }
+        if !changed.is_empty() {
+            let refs: Vec<_> = changed.iter().map(|name| ArtifactRef { name, optional: true }).collect();
+            let _ = write!(text, "These inputs changed since you last worked on the ticket: {}.\n\n{}", changed.join(", "), self.inputs_section(&refs)?);
+        }
+        if let Some(message) = self.message()? {
+            let _ = writeln!(text, "{message}");
+        }
+        Ok(text.trim_end().to_string())
+    }
+
     pub fn handoff(&self) -> Result<String> {
         let template =
             self.column.handoff.as_deref().unwrap_or("Please wrap up this stage now: write every stage output listed in your instructions, then tell me they are ready.");
