@@ -10,6 +10,7 @@ use crate::artifacts::content_hash;
 use crate::config::BoardConfig;
 use crate::paths::{HOME_ENV, LanesHome, portable, write_atomic};
 use crate::session::{LaunchKind, LaunchSpec, lanes_command};
+use crate::state::StateStore;
 
 pub const PROMPT_FILE: &str = "prompts/assistant.md";
 const DEFAULT_PROMPT: &str = include_str!("../assets/prompts/assistant.md");
@@ -32,11 +33,8 @@ struct AssistantRecord {
 pub fn prepare(home: &LanesHome, config: &BoardConfig, lanes_exe: &Path) -> Result<LaunchSpec> {
     let lanes = lanes_command(lanes_exe, home);
     let record = load_record(home);
-    let kind = if record.is_some() { LaunchKind::Resume } else { LaunchKind::New };
-    let mut record = match record {
-        Some(record) => record,
-        None => new_record(config.defaults.agent),
-    };
+    let kind = launch_kind(home, record.as_ref());
+    let mut record = record.unwrap_or_else(|| new_record(config.defaults.agent));
     let agent = agent::get(record.agent);
     let agent_session_id = record.agent_session_id.clone().unwrap_or_else(|| record.session_id.to_string());
     let system_prompt = match kind {
@@ -76,6 +74,14 @@ pub fn prepare(home: &LanesHome, config: &BoardConfig, lanes_exe: &Path) -> Resu
         agent: record.agent,
         agent_session_id: record.agent_session_id.clone(),
     })
+}
+
+/// Resumes the recorded conversation, or starts over under its ids when the agent never saved it or has deleted it.
+fn launch_kind(home: &LanesHome, record: Option<&AssistantRecord>) -> LaunchKind {
+    match record {
+        Some(record) if !StateStore::new(home.clone()).conversation_lost(&record.session_id) => LaunchKind::Resume,
+        _ => LaunchKind::New,
+    }
 }
 
 fn new_record(kind: AgentKind) -> AssistantRecord {
@@ -167,6 +173,27 @@ mod tests {
         assert_ne!(fresh.session_id, first.session_id);
         let customised = std::fs::read_to_string(home.state_dir().join("assistant.system.md")).unwrap();
         assert!(customised.starts_with("Custom house rules.") && customised.contains("# Lanes reference"));
+    }
+
+    #[test]
+    fn starts_over_under_the_same_id_when_the_conversation_was_never_saved() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = LanesHome::new(dir.path());
+        let config = BoardConfig::parse("[defaults]\nclaude_path = \"claude\"\n[[columns]]\nid = \"backlog\"\n").unwrap();
+        let exe = Path::new("C:/bin/lanes.exe");
+        let first = prepare(&home, &config, exe).unwrap();
+        let transcript = dir.path().join(format!("{}.jsonl", first.session_id));
+        let exited =
+            crate::state::HookState { status: crate::state::AgentStatus::Exited, at: 1, detail: None, transcript_path: Some(transcript.to_string_lossy().into_owned()) };
+        StateStore::new(home.clone()).write_hook(&first.session_id, &exited).unwrap();
+
+        let again = prepare(&home, &config, exe).unwrap();
+        assert_eq!((again.kind, again.session_id), (LaunchKind::New, first.session_id));
+        assert_eq!(&again.args[..2], ["--session-id".to_string(), first.session_id.to_string()]);
+        assert!(again.args.iter().any(|a| a == "--append-system-prompt-file"));
+
+        std::fs::write(&transcript, "{}").unwrap();
+        assert_eq!(prepare(&home, &config, exe).unwrap().kind, LaunchKind::Resume);
     }
 
     #[test]

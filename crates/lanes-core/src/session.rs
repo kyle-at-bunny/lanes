@@ -102,11 +102,8 @@ impl SessionLauncher<'_> {
         self.fresh_spec(ticket, column, agent, session_id, agent_session_id, cwd)
     }
 
-    /// The agent reported where it would save the conversation but nothing is there: no message was ever sent
-    /// (the agent only saves once one is), or the agent has since deleted it.
     fn conversation_lost(&self, record: &SessionRecord) -> bool {
-        let reported = StateStore::new(self.home.clone()).hook(&record.id).and_then(|state| state.transcript_path);
-        reported.is_some_and(|path| !Path::new(&path).is_file())
+        StateStore::new(self.home.clone()).conversation_lost(&record.id)
     }
 
     /// Starts the stage's session over under its existing ids, since there is no conversation to resume.

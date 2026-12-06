@@ -74,6 +74,13 @@ impl StateStore {
         read_json(&self.home.hook_state_file(session_id))
     }
 
+    /// The agent reported where it would save the conversation but nothing is there: no message was ever sent
+    /// (the agent only saves once one is), or the agent has since deleted it.
+    pub fn conversation_lost(&self, session_id: &Uuid) -> bool {
+        let reported = self.hook(session_id).and_then(|state| state.transcript_path);
+        reported.is_some_and(|path| !std::path::Path::new(&path).is_file())
+    }
+
     pub fn status(&self, session_id: &Uuid) -> Option<StatusSnapshot> {
         read_json(&self.home.status_state_file(session_id))
     }

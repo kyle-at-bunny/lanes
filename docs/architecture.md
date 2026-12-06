@@ -98,6 +98,8 @@ The board assistant is a regular Claude session with:
 - the board folder as its working directory;
 - `--allowedTools "Bash(<lanes> --home <board>:*)"`, so it can run the CLI without prompting. Its file edits still go through Claude Code's normal approval.
 
+Like a ticket's session, when the assistant's conversation was never saved or has been deleted, the next launch starts it again as new under the same id, with the current prompt, instead of failing to resume.
+
 ## Session housekeeping
 
 Lanes never deletes Claude Code's data, which lives in `~/.claude`, expires under Claude Code's own `cleanupPeriodDays` retention, and may be shared with sessions you ran outside Lanes. Housekeeping only changes Lanes' side:
