@@ -9,6 +9,7 @@ Lanes is a kanban board where every ticket gets its own interactive coding agent
 - **Columns are stages.** They come from `board.toml` in the board folder (`~/.lanes` by default). The starter board is Backlog → Plan / Arch → Dev → Review → QA → Done, but the columns are whatever you write.
 - **Stage columns** have a `cwd`. Each ticket gets one session per stage column, running in that folder with that column's prompt.
 - **Holding lanes** (Backlog, Done) have no `cwd` and never run sessions.
+- **Rows** (optional) stack separate sets of columns, e.g. a product pipeline above an R&D lane. Drag tickets between them freely.
 - **Tickets** are cards. Create them with **New ticket** (title, description, an optional id and working folder), from the CLI, or by asking the board assistant to import them from your tracker.
 - **Moving a ticket:** drag its card onto a column, or onto another card to place it before that one. The ‹ › arrows on a card step it one column.
 

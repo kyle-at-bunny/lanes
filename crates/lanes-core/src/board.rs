@@ -48,9 +48,8 @@ impl Board {
     }
 
     pub fn check_move(&self, ticket: &Ticket, to: &str) -> Result<MoveCheck> {
-        let from_index = self.config.column_index(&ticket.column);
-        let to_index = self.config.column_index(to).with_context(|| format!("unknown column '{to}'"))?;
-        let forward = from_index.is_some_and(|from| to_index > from);
+        self.config.column(to).with_context(|| format!("unknown column '{to}'"))?;
+        let forward = self.config.is_forward(&ticket.column, to);
         let missing_outputs = match self.config.column(&ticket.column) {
             Some(from) if forward => {
                 let required = from.produced().filter(|a| !a.optional).map(|a| a.name);

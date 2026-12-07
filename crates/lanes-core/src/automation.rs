@@ -172,7 +172,7 @@ impl Visit<'_> {
     }
 
     fn is_backward(&self, from: &str, to: &str) -> bool {
-        matches!((self.config.column_index(from), self.config.column_index(to)), (Some(from), Some(to)) if to < from)
+        self.config.is_forward(to, from)
     }
 
     fn has_statuses(&self, name: &str) -> bool {

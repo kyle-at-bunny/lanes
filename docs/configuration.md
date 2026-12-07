@@ -158,7 +158,7 @@ permission_mode = "plan"
 | `reentry` | Template for the message used when a ticket returns to this stage with changed inputs. With `start = "wait"` it is typed into Claude's input box without being sent, so you can edit it first. In external terminals, and with `"prompt"`, it is sent. |
 | `handoff` | Template for the message the **Request handoff** button sends, asking the session to write its outputs. |
 | `cleanup` | Command run during **Finish & clean up** in this stage's session folder. |
-| `done` | `true` marks the column where tickets are finished: their panel offers **Finish & clean up** (automatically on arrival with `cleanup_on_done`), and `lanes spend` counts them as finished. Several columns can set it. If none does, the last column is the done column, so columns after Done (a sandbox, say) need one column marked `done`. |
+| `done` | `true` marks the column where tickets are finished: their panel offers **Finish & clean up** (automatically on arrival with `cleanup_on_done`), and `lanes spend` counts them as finished. Several columns can set it. If none does, the last column (of each [row](#rows)) is the done column, so columns after Done (a sandbox, say) need one column marked `done`. |
 | `artifacts` | The artifacts that matter to tickets in this column, besides the ones it consumes and produces, e.g. `["research"]`. Others are hidden from its cards' **Status** list and the **Other** group of the Artifacts tab, so separate workflows on one board (an R&D column, a peer-review column, a main pipeline) don't show each other's artifacts. Unset: every artifact shows. |
 | `message` | Template for a new session's first message, instead of the ticket brief (which then goes in the system prompt). Use it to run a skill or slash command: `"/code-review {{ artifacts.branch }}"`. In wait columns it is typed in unsent; otherwise it is sent. See [Automated columns](#automated-columns). |
 | `auto_start` | `true` starts the session as soon as a ticket arrives, whether you, the assistant or the CLI moved it or created it there. Implies `start = "prompt"`, and re-entry messages are sent rather than drafted. |
@@ -167,9 +167,36 @@ permission_mode = "plan"
 | `route` | Status word → column, overriding `next`, e.g. `{ "NOT OKAY" = "dev" }`. Each word must be a status of something the column produces. |
 | `max_loops` | How many times auto handoff may send a ticket back to an earlier column before stopping for a person (default 3). A move you make yourself resets the count. |
 | `session_group` | Columns with the same group share one session per ticket. See [Shared sessions](#shared-sessions). |
+| `row` | The [row](#rows) this column sits in; defaults to the first row. |
 | `[[columns.actions]]` | Action buttons shown on tickets in this column. |
 
 Model, effort, permission mode and extra arguments are passed again on every launch, including resumes. The prompt is fixed when a session is created: editing a column's prompt affects new sessions only.
+
+### Rows
+
+Rows split the board into horizontal bands, each with its own columns, e.g. a product pipeline above an R&D lane. They only organise the board: sessions, artifacts and prompts work exactly as before, and you can drag a ticket into a column of any row.
+
+```toml
+[[rows]]
+id = "product"
+title = "Product"
+
+[[rows]]
+id = "rnd"
+title = "R&D"
+
+[[columns]]
+id = "research"
+row = "rnd"
+# ...
+```
+
+- **Layout.** Rows stack top to bottom in the order of `[[rows]]`. A row's columns appear in their `[[columns]]` order, and each row scrolls sideways on its own, so rows don't need the same number of columns or to line up.
+- **Columns without `row`** go in the first row. A board without `[[rows]]` is one row, as before.
+- **Within a row:** the column to the right is the one auto handoff moves to by default, and moving a ticket right is what checks its outputs. Moves between rows check nothing.
+- **Done columns** are counted per row. A row whose columns don't set `done` treats its last column as done.
+- **New tickets** go to the first column of the top row. Use `lanes ticket create --column` or move a ticket to put it anywhere else.
+- **Checks:** row ids must be unique, every row needs at least one column, and a column's `row` must name a `[[rows]]` entry.
 
 ### Shared sessions
 

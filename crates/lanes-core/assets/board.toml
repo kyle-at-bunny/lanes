@@ -55,6 +55,14 @@ type = "text"
 description = "PASS or FAIL, followed by a short summary of what was tested and anything that failed."
 statuses = ["PASSED", "FAILED"]
 
+# Optional rows: bands of the board, each with its own columns (a column joins one with `row = "<id>"`; the rest
+# go in the first row). Tickets move between rows freely.
+# [[rows]]
+# id = "product"
+# [[rows]]
+# id = "rnd"
+# title = "R&D"
+
 [[columns]]
 id = "backlog"
 title = "Backlog"

@@ -182,19 +182,16 @@ pub fn ticket(home: &LanesHome, action: &TicketAction) -> Result<()> {
 pub fn board_summary(home: &LanesHome) -> Result<()> {
     let config = BoardConfig::load(home)?;
     let tickets = crate::ticket::TicketStore::new(home.clone()).list()?;
-    let mut out = format!("Board config: {}\n\nColumns (in order):\n", home.board_file().display());
-    for column in &config.columns {
-        let count = tickets.iter().filter(|t| t.column == column.id).count();
-        let noun = if count == 1 { "ticket" } else { "tickets" };
-        let _ = writeln!(out, "- {} \"{}\" ({count} {noun})", column.id, column.title());
-        if let Some(cwd) = &column.cwd {
-            let _ = writeln!(out, "    cwd: {cwd}  prompt: {}", column.prompt.as_deref().unwrap_or("(none)"));
+    let mut out = format!("Board config: {}\n", home.board_file().display());
+    for (row, columns) in config.board_rows() {
+        match row {
+            Some(row) => {
+                let _ = writeln!(out, "\nRow {} \"{}\", columns in order:", row.id, row.title());
+            }
+            None => out.push_str("\nColumns (in order):\n"),
         }
-        if !column.consumes.is_empty() || !column.produces.is_empty() {
-            let _ = writeln!(out, "    consumes: {:?}  produces: {:?}", column.consumes, column.produces);
-        }
-        if let Some(automation) = crate::automation::describe(&config, column) {
-            let _ = writeln!(out, "    automation: {automation}");
+        for column in columns {
+            describe_column(&mut out, &config, column, &tickets);
         }
     }
     let agents: Vec<String> = config.agent_choices().iter().map(|kind| kind.config_name().to_string()).collect();
@@ -206,6 +203,21 @@ pub fn board_summary(home: &LanesHome) -> Result<()> {
     }
     println!("{out}");
     Ok(())
+}
+
+fn describe_column(out: &mut String, config: &BoardConfig, column: &crate::config::ColumnDef, tickets: &[Ticket]) {
+    let count = tickets.iter().filter(|t| t.column == column.id).count();
+    let noun = if count == 1 { "ticket" } else { "tickets" };
+    let _ = writeln!(out, "- {} \"{}\" ({count} {noun})", column.id, column.title());
+    if let Some(cwd) = &column.cwd {
+        let _ = writeln!(out, "    cwd: {cwd}  prompt: {}", column.prompt.as_deref().unwrap_or("(none)"));
+    }
+    if !column.consumes.is_empty() || !column.produces.is_empty() {
+        let _ = writeln!(out, "    consumes: {:?}  produces: {:?}", column.consumes, column.produces);
+    }
+    if let Some(automation) = crate::automation::describe(config, column) {
+        let _ = writeln!(out, "    automation: {automation}");
+    }
 }
 
 pub fn config(home: &LanesHome, action: &ConfigAction) -> Result<()> {
@@ -302,6 +314,10 @@ fn list_tickets(board: &Board, column: Option<&str>, json: bool) -> Result<Strin
 
 fn show_ticket(board: &Board, ticket: &Ticket) -> String {
     let mut out = format!("{}: {}\ncolumn: {}\n", ticket.id, ticket.title, board.column_title(&ticket.column));
+    let row = board.config.column(&ticket.column).map(|c| board.config.row_of(c)).and_then(|id| board.config.rows.iter().find(|r| r.id == id));
+    if let Some(row) = row {
+        let _ = writeln!(out, "row: {}", row.title());
+    }
     let agent = board.config.ticket_agent(ticket);
     let chosen = if ticket.agent.is_some() { "chosen for this ticket" } else { "board default" };
     let _ = writeln!(out, "agent: {} ({chosen})", agent.config_name());

@@ -17,7 +17,7 @@ use lanes_core::artifact_view::display_path;
 use lanes_core::board::Board;
 use lanes_core::cleanup::CleanupPlan;
 use lanes_core::cli::format_duration;
-use lanes_core::config::{ColumnDef, TerminalMode, ThemeSetting};
+use lanes_core::config::{ColumnDef, RowDef, TerminalMode, ThemeSetting};
 use lanes_core::paths::now_unix;
 use lanes_core::session::LaunchSpec;
 use lanes_core::state::{AgentStatus, Limit};
@@ -131,6 +131,7 @@ fn event_label(kind: EventKind) -> &'static str {
 
 const COLUMN_MIN_WIDTH: f32 = 200.;
 const BOARD_MIN_WIDTH: f32 = 320.;
+const ROW_MIN_HEIGHT: f32 = 240.;
 const DETAIL_MIN_WIDTH: f32 = 420.;
 
 /// What a card shows about its current column's session.
@@ -486,9 +487,7 @@ impl LanesApp {
 
     fn step_ticket(&mut self, ticket_id: &str, delta: isize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(ticket) = self.ticket(ticket_id) else { return };
-        let Some(index) = self.board.config.column_index(&ticket.column) else { return };
-        let target = index as isize + delta;
-        if let Some(column) = usize::try_from(target).ok().and_then(|i| self.board.config.columns.get(i)) {
+        if let Some(column) = self.board.config.column_beside(&ticket.column, delta) {
             self.request_move(ticket_id.to_string(), column.id.clone(), None, window, cx);
         }
     }
@@ -780,19 +779,42 @@ impl LanesApp {
         )
     }
 
+    /// One row of columns, or with `[[rows]]` the rows stacked top to bottom, each scrolling sideways on its own.
     fn render_board(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let columns: Vec<_> = self.board.config.columns.iter().map(|c| self.render_column(c, window, cx).into_any_element()).collect();
-        h_flex()
-            .id("board")
+        let rows = self.board.config.board_rows();
+        let board = match rows.as_slice() {
+            [(None, columns)] => self.render_columns("board-columns", columns, window, cx).flex_1().h_full().into_any_element(),
+            _ => v_flex()
+                .id("board-rows")
+                .size_full()
+                .gap_3()
+                .overflow_y_scroll()
+                .children(rows.iter().filter_map(|(row, columns)| Some(self.render_row((*row)?, columns, window, cx).into_any_element())))
+                .into_any_element(),
+        };
+        div().id("board").flex_1().min_w(px(BOARD_MIN_WIDTH)).h_full().p_2().on_click(cx.listener(|this, _, _, cx| this.close_right_panel(cx))).child(board)
+    }
+
+    fn render_row(&self, row: &RowDef, columns: &[&ColumnDef], window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let count = self.tickets.iter().filter(|t| columns.iter().any(|c| c.id == t.column)).count();
+        let theme = cx.theme().clone();
+        v_flex()
             .flex_1()
-            .min_w(px(BOARD_MIN_WIDTH))
-            .h_full()
-            .p_2()
-            .gap_2()
-            .items_start()
-            .overflow_x_scroll()
-            .on_click(cx.listener(|this, _, _, cx| this.close_right_panel(cx)))
-            .children(columns)
+            .min_h(px(ROW_MIN_HEIGHT))
+            .gap_1()
+            .child(
+                h_flex()
+                    .gap_2()
+                    .px_1()
+                    .child(div().text_sm().font_weight(FontWeight::BOLD).child(row.title().to_string()))
+                    .child(div().text_xs().text_color(theme.muted_foreground).child(count.to_string())),
+            )
+            .child(self.render_columns(SharedString::from(format!("row-{}", row.id)), columns, window, cx).flex_1().min_h_0())
+    }
+
+    fn render_columns(&self, id: impl Into<ElementId>, columns: &[&ColumnDef], window: &mut Window, cx: &mut Context<Self>) -> Stateful<Div> {
+        let columns: Vec<_> = columns.iter().map(|c| self.render_column(c, window, cx).into_any_element()).collect();
+        h_flex().id(id).gap_2().items_start().overflow_x_scroll().children(columns)
     }
 
     /// Clicking the board itself, rather than a card or a form on it, puts away the ticket panel or the assistant.

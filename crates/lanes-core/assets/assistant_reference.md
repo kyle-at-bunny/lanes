@@ -118,6 +118,12 @@ GitHub MCP server), use them to read work items.
   `{{ '{{' }} ticket.link_url {{ '}}' }}`, `{{ '{{' }} ticket.link_key {{ '}}' }}`, `{{ '{{' }} column.title {{ '}}' }}`). A prompt edit applies to sessions started after it;
   existing sessions keep the prompt they were created with, even when resumed.
 
+- Rows (optional): `[[rows]]` entries (`id`, optional `title`) stack top to bottom, and a column joins one with
+  `row = "<id>"` (columns without it go in the first row). Each row has its own columns and needn't line up with the
+  others. Rows only organise the board: tickets move between any columns, the default `next` and the forward-move output
+  check stay within a row, and each row's last column counts as done unless the row marks one with `done`. New tickets
+  go to the top row's first column. `{{ lanes }} board` lists columns row by row.
+
 To add a column: insert a `[[columns]]` block at the right position, create its prompt file, then run
 `{{ lanes }} config check` and fix anything it reports. Always run the check after any config edit.
 

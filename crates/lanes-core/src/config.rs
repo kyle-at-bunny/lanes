@@ -19,8 +19,11 @@ pub struct BoardConfig {
     /// Artifacts that stages produce and consume, keyed by name.
     #[serde(default)]
     pub artifacts: BTreeMap<String, ArtifactDef>,
-    /// The board's columns, left to right.
+    /// The board's columns, left to right within their row.
     pub columns: Vec<ColumnDef>,
+    /// The board's rows, top to bottom, each with its own columns (a column's `row`); omit for a single row.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rows: Vec<RowDef>,
     /// Actions shown on every ticket, in addition to its column's own.
     #[serde(default)]
     pub actions: Vec<ActionDef>,
@@ -30,6 +33,21 @@ pub struct BoardConfig {
     /// Token-saving features for stage sessions, and an A/B test that measures them.
     #[serde(default)]
     pub spend: SpendConfig,
+}
+
+/// A row of the board with its own columns; it only organises the board, and tickets move between rows freely.
+#[derive(Debug, Clone, Default, Deserialize, Serialize, JsonSchema)]
+pub struct RowDef {
+    /// Unique identifier that columns name in their `row`.
+    pub id: String,
+    /// Display name (defaults to `id`).
+    pub title: Option<String>,
+}
+
+impl RowDef {
+    pub fn title(&self) -> &str {
+        self.title.as_deref().unwrap_or(&self.id)
+    }
 }
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize, JsonSchema)]
@@ -267,6 +285,9 @@ pub struct ColumnDef {
     /// Columns with the same group share one session per ticket: a ticket arriving in another column of the group resumes that conversation, with this column's instructions.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session_group: Option<String>,
+    /// The `[[rows]]` entry this column sits in (default: the first row).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub row: Option<String>,
 }
 
 /// A user-triggered command button; `command` and `cwd` are minijinja templates.
@@ -437,21 +458,54 @@ impl BoardConfig {
         listed.iter().any(|name| name == artifact) || column.consumed().chain(column.produced()).any(|a| a.name == artifact)
     }
 
-    /// Whether tickets in this column are finished: a column with `done = true`, or the last column when none has it.
+    /// Whether tickets in this column are finished: a column with `done = true`, or the last column of its row when
+    /// no column in the row has it.
     pub fn is_done_column(&self, id: &str) -> bool {
-        match self.columns.iter().any(|c| c.done) {
+        let Some((row, _)) = self.row_position(id) else { return false };
+        match row.iter().any(|c| c.done) {
             true => self.column(id).is_some_and(|c| c.done),
-            false => self.columns.last().is_some_and(|c| c.id == id),
+            false => row.last().is_some_and(|c| c.id == id),
         }
     }
 
     /// Where auto handoff sends a ticket from this column when no `route` applies: its `next`, else the column to its right.
     pub fn next_column(&self, id: &str) -> Option<&ColumnDef> {
-        let column = self.column(id)?;
-        match &column.next {
+        match &self.column(id)?.next {
             Some(next) => self.column(next),
-            None => self.columns.get(self.column_index(id)? + 1),
+            None => self.column_beside(id, 1),
         }
+    }
+
+    /// The column `step` places along from this one in its row (negative is to the left).
+    pub fn column_beside(&self, id: &str, step: isize) -> Option<&ColumnDef> {
+        let (row, index) = self.row_position(id)?;
+        row.get(index.checked_add_signed(step)?).copied()
+    }
+
+    /// Whether `to` is to the right of `from` in the same row; moves between rows go neither way.
+    pub fn is_forward(&self, from: &str, to: &str) -> bool {
+        let (Some(from_column), Some(to_column)) = (self.column(from), self.column(to)) else { return false };
+        self.row_of(from_column) == self.row_of(to_column) && self.column_index(to) > self.column_index(from)
+    }
+
+    /// The rows top to bottom, each with its columns left to right; a board without `[[rows]]` is one untitled row.
+    pub fn board_rows(&self) -> Vec<(Option<&RowDef>, Vec<&ColumnDef>)> {
+        if self.rows.is_empty() {
+            return vec![(None, self.columns.iter().collect())];
+        }
+        self.rows.iter().map(|row| (Some(row), self.columns.iter().filter(|c| self.row_of(c) == row.id).collect())).collect()
+    }
+
+    /// The row a column sits in: its `row`, else the first row; empty on a board without rows.
+    pub fn row_of<'a>(&'a self, column: &'a ColumnDef) -> &'a str {
+        column.row.as_deref().or(self.rows.first().map(|r| r.id.as_str())).unwrap_or("")
+    }
+
+    fn row_position(&self, id: &str) -> Option<(Vec<&ColumnDef>, usize)> {
+        let row = self.row_of(self.column(id)?);
+        let columns: Vec<&ColumnDef> = self.columns.iter().filter(|c| self.row_of(c) == row).collect();
+        let index = columns.iter().position(|c| c.id == id)?;
+        Some((columns, index))
     }
 
     /// Where a ticket's session for this column is kept: its `session_group`, else the column's own id.
@@ -465,8 +519,9 @@ impl BoardConfig {
         ticket.session(self.session_key(column_id)).or_else(|| ticket.session(column_id))
     }
 
+    /// Where new tickets go by default: the first column of the top row.
     pub fn first_column(&self) -> &ColumnDef {
-        &self.columns[0]
+        self.board_rows().into_iter().find_map(|(_, columns)| columns.first().copied()).unwrap_or(&self.columns[0])
     }
 
     pub fn actions_for<'a>(&'a self, column_id: &str) -> Vec<&'a ActionDef> {
@@ -481,6 +536,7 @@ impl BoardConfig {
         self.check_artifact_statuses(&mut problems);
         self.check_automation(&mut problems);
         self.check_session_groups(&mut problems);
+        self.check_rows(&mut problems);
         if problems.is_empty() {
             return Ok(());
         }
@@ -531,13 +587,31 @@ impl BoardConfig {
                     problems.push(format!("column '{id}' sends tickets to unknown column '{target}'"));
                 }
             }
-            if column.auto_handoff && column.next.is_none() && self.column_index(id).is_some_and(|i| i + 1 == self.columns.len()) {
-                problems.push(format!("column '{id}' has auto_handoff but is the last column; set `next`"));
+            if column.auto_handoff && column.next.is_none() && self.column_beside(id, 1).is_none() {
+                problems.push(format!("column '{id}' has auto_handoff but is the last column in its row; set `next`"));
             }
             for word in column.route.keys() {
                 if !self.produced_statuses(column).any(|status| status.eq_ignore_ascii_case(word)) {
                     problems.push(format!("column '{id}' routes on '{word}', which isn't a status of anything it produces"));
                 }
+            }
+        }
+    }
+
+    fn check_rows(&self, problems: &mut Vec<String>) {
+        let mut seen = HashSet::new();
+        for row in &self.rows {
+            if row.id.trim().is_empty() {
+                problems.push("a row has an empty id".into());
+            } else if !seen.insert(row.id.as_str()) {
+                problems.push(format!("duplicate row id '{}'", row.id));
+            } else if !self.columns.iter().any(|c| self.row_of(c) == row.id) {
+                problems.push(format!("row '{}' has no columns; give some a `row = \"{}\"`", row.id, row.id));
+            }
+        }
+        for column in &self.columns {
+            if let Some(row) = column.row.as_deref().filter(|row| !self.rows.iter().any(|r| r.id == *row)) {
+                problems.push(format!("column '{}' is in row '{row}', which no [[rows]] entry defines", column.id));
             }
         }
     }
@@ -725,6 +799,36 @@ id = "a"
         assert_eq!(config.column("qa").unwrap().start_mode(&config.defaults), StartMode::Prompt);
         let prompting = BoardConfig::parse("[defaults]\nstart = \"prompt\"\n[[columns]]\nid = \"a\"\n").unwrap();
         assert_eq!(prompting.column("a").unwrap().start_mode(&prompting.defaults), StartMode::Prompt);
+    }
+
+    const ROWS: &str = "[[rows]]\nid = \"product\"\ntitle = \"Product\"\n[[rows]]\nid = \"rnd\"\n\
+[[columns]]\nid = \"research\"\nrow = \"rnd\"\n[[columns]]\nid = \"backlog\"\n[[columns]]\nid = \"dev\"\nrow = \"product\"\n\
+[[columns]]\nid = \"write-up\"\nrow = \"rnd\"\n[[columns]]\nid = \"shipped\"\nrow = \"product\"\n";
+
+    #[test]
+    fn rows_have_their_own_columns_and_order() {
+        let config = BoardConfig::parse(ROWS).unwrap();
+        let rows: Vec<(String, Vec<&str>)> =
+            config.board_rows().into_iter().map(|(row, columns)| (row.unwrap().title().to_string(), columns.iter().map(|c| c.id.as_str()).collect())).collect();
+        assert_eq!(rows, [("Product".to_string(), vec!["backlog", "dev", "shipped"]), ("rnd".to_string(), vec!["research", "write-up"])]);
+        assert_eq!(config.first_column().id, "backlog", "unassigned columns join the first row");
+        assert_eq!(config.next_column("dev").map(|c| c.id.as_str()), Some("shipped"));
+        assert_eq!(config.next_column("shipped").map(|c| c.id.as_str()), None, "next stays in the row");
+        assert_eq!(config.column_beside("write-up", -1).map(|c| c.id.as_str()), Some("research"));
+        assert!(config.is_forward("backlog", "shipped") && !config.is_forward("shipped", "backlog"));
+        assert!(!config.is_forward("backlog", "write-up") && !config.is_forward("write-up", "backlog"), "moves between rows go neither way");
+        assert!(config.is_done_column("shipped") && config.is_done_column("write-up") && !config.is_done_column("research"), "each row's last column");
+
+        let single = BoardConfig::parse("[[columns]]\nid = \"a\"\n[[columns]]\nid = \"b\"\n").unwrap();
+        assert!(matches!(single.board_rows().as_slice(), [(None, columns)] if columns.len() == 2));
+    }
+
+    #[test]
+    fn rows_are_checked() {
+        let problems = |extra: &str| format!("{:#}", BoardConfig::parse(&format!("{ROWS}{extra}")).unwrap_err());
+        assert!(problems("[[columns]]\nid = \"x\"\nrow = \"ops\"\n").contains("column 'x' is in row 'ops', which no [[rows]] entry defines"));
+        assert!(problems("[[rows]]\nid = \"empty\"\n").contains("row 'empty' has no columns"));
+        assert!(problems("[[rows]]\nid = \"rnd\"\n").contains("duplicate row id 'rnd'"));
     }
 
     #[test]
