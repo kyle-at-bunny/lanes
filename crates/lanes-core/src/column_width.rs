@@ -8,12 +8,22 @@ pub enum ColumnWidth {
     Wide,
 }
 
+/// A wide column only narrows again once its cards would fit in one stack with this much height to spare,
+/// since cards get shorter when wider and it would otherwise flip back and forth.
+const NARROW_AGAIN_BELOW: f32 = 0.85;
+
 impl ColumnWidth {
-    /// `fits` is how many cards fit the column's height in a single stack.
-    pub fn for_cards(cards: usize, fits: usize) -> Self {
+    /// `stacked_height` is the cards' height as one stack and `available` the height they have, both from the last
+    /// layout; `available` is zero before the column was first laid out.
+    pub fn for_layout(cards: usize, stacked_height: f32, available: f32, was_wide: bool) -> Self {
+        let wide = match () {
+            _ if available <= 0.0 => was_wide,
+            _ if was_wide => stacked_height > available * NARROW_AGAIN_BELOW,
+            _ => stacked_height > available,
+        };
         match cards {
             0 => Self::Slim,
-            n if n > fits.max(1) => Self::Wide,
+            _ if wide => Self::Wide,
             _ => Self::Normal,
         }
     }
@@ -33,9 +43,9 @@ impl ColumnWidth {
     }
 }
 
-/// How many cards of `card_height` (gap included) stack in `height`, never less than one.
-pub fn cards_that_fit(height: f32, card_height: f32) -> usize {
-    if card_height <= 0.0 { 1 } else { ((height / card_height).floor() as usize).max(1) }
+/// The height of stacks of cards laid end to end as one stack, with `gap` between them.
+pub fn stacked_height(stack_heights: &[f32], gap: f32) -> f32 {
+    stack_heights.iter().sum::<f32>() + gap * stack_heights.len().saturating_sub(1) as f32
 }
 
 #[cfg(test)]
@@ -44,19 +54,25 @@ mod tests {
 
     #[test]
     fn empty_columns_are_slim_overflowing_ones_wide_and_the_rest_normal() {
-        assert_eq!(ColumnWidth::for_cards(0, 5), ColumnWidth::Slim);
-        assert_eq!(ColumnWidth::for_cards(1, 5), ColumnWidth::Normal);
-        assert_eq!(ColumnWidth::for_cards(5, 5), ColumnWidth::Normal);
-        assert_eq!(ColumnWidth::for_cards(6, 5), ColumnWidth::Wide);
-        assert_eq!(ColumnWidth::for_cards(2, 0), ColumnWidth::Wide);
+        assert_eq!(ColumnWidth::for_layout(0, 900.0, 500.0, false), ColumnWidth::Slim);
+        assert_eq!(ColumnWidth::for_layout(3, 400.0, 500.0, false), ColumnWidth::Normal);
+        assert_eq!(ColumnWidth::for_layout(6, 700.0, 500.0, false), ColumnWidth::Wide);
         assert_eq!(ColumnWidth::Wide.share(), 2.0 * ColumnWidth::Normal.share());
         assert_eq!(ColumnWidth::Wide.cards_across(), 2);
     }
 
     #[test]
-    fn at_least_one_card_fits() {
-        assert_eq!(cards_that_fit(500.0, 96.0), 5);
-        assert_eq!(cards_that_fit(50.0, 96.0), 1);
-        assert_eq!(cards_that_fit(500.0, 0.0), 1);
+    fn a_wide_column_narrows_only_with_room_to_spare_and_keeps_its_width_before_layout() {
+        assert_eq!(ColumnWidth::for_layout(6, 450.0, 500.0, true), ColumnWidth::Wide);
+        assert_eq!(ColumnWidth::for_layout(6, 400.0, 500.0, true), ColumnWidth::Normal);
+        assert_eq!(ColumnWidth::for_layout(6, 0.0, 0.0, true), ColumnWidth::Wide);
+        assert_eq!(ColumnWidth::for_layout(6, 0.0, 0.0, false), ColumnWidth::Normal);
+    }
+
+    #[test]
+    fn stacks_add_up_with_the_gaps_between_them() {
+        assert_eq!(stacked_height(&[300.0, 200.0], 8.0), 508.0);
+        assert_eq!(stacked_height(&[300.0], 8.0), 300.0);
+        assert_eq!(stacked_height(&[], 8.0), 0.0);
     }
 }
