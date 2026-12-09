@@ -37,7 +37,9 @@ Lanes is a task manager first: by default you decide when a ticket moves, and co
 - **Embedded terminal.** Each `claude` session runs in a GPU-rendered terminal backed by a pseudo-terminal (ConPTY on Windows) and `alacritty_terminal`, with selection, scrollback and bracketed paste. If you'd rather use an external terminal (Windows Terminal tabs on Windows), set `terminal = "external"`.
 - **Live status at a glance.** Cards show whether a session is working, needs input or is waiting on you, plus its context-window usage. The top bar tracks your 5-hour and weekly plan limits.
 - **Board assistant.** A dedicated Claude session that can operate the board for you: create and move tickets, add a column, rewrite a stage's prompt, set up statuses or split the board into separate workflows. Config changes hot-reload.
+- **Search.** Find any ticket from the header by id, title, description or work item key, with the archive left out unless you include it.
 - **Rows.** Split the board into rows, each with its own columns, such as a product pipeline above an R&D lane, and drag tickets between them. See [Rows](docs/configuration.md#rows).
+- **Columns size to their work.** Empty columns shrink to half width, and a column with more cards than fit its height doubles in width and shows cards two across, so more of the board fits without scrolling.
 - **Per-ticket choices.** Before a ticket's first session you can pick its coding agent (when the board offers more than one) and turn on lean, token-saving sessions for just that ticket.
 - **Works with any tracker.** Link a ticket to its Jira, Azure DevOps, GitHub, GitLab or Linear work item (or anything with a URL). The key appears as a link on the card and the URL is passed to Claude. To import work items, give the board assistant your tracker's MCP server and ask it. Lanes holds no tracker credentials.
 - **Editable tickets.** The ticket panel shows the full description, scrolling when it's long, with **Edit description** to change it in place. Less-used settings (the ticket's agent and lean choice, its working folder, action buttons and spend) sit in **Details & options**, so the panel stays focused on the session.
@@ -255,7 +257,7 @@ Lanes never deletes Claude Code's own data. Claude Code keeps every conversation
 | **Quit** | In the top bar or tray menu. Asks first only if Claude is mid-turn in a session; idle or waiting sessions are just stopped. Either way, sessions can be resumed later. |
 | **Ctrl+Shift+C** / mouse selection | Copy from the terminal |
 | **Ctrl+V** | Paste text. When the clipboard has no text (an image, say), it passes through to Claude. |
-| **Drop files on the terminal** | Types their paths into Claude's input box, quoted when they contain spaces, as Windows Terminal does. |
+| **Drop files or images on the terminal** | Files from Explorer type their paths into Claude's input box, quoted when they contain spaces, as Windows Terminal does. An image or link dragged out of a browser types its URL. |
 | **Shift+PgUp / PgDn**, wheel | Scrollback. In full-screen apps such as Claude Code, the wheel sends PgUp / PgDn to the app. |
 | **Drag a card** | Drop it on a column to move it to the bottom of that column, or on another card to put it just before that card, in the same column or another. Dragging doesn't open the ticket; click it to open it. The order is saved on each ticket. |
 | **Theme button** | Cycles Auto (follows Windows) → Light → Dark |

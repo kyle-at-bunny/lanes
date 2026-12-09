@@ -1,7 +1,7 @@
 use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use alacritty_terminal::grid::{Dimensions, Scroll};
 use alacritty_terminal::index::{Column, Direction, Point as GridPoint};
@@ -10,7 +10,7 @@ use alacritty_terminal::term::color::Colors;
 use alacritty_terminal::term::{Term, TermMode, cell::Flags, viewport_to_point};
 use alacritty_terminal::vte::ansi::{Color, CursorShape};
 use gpui_kit::*;
-use lanes_core::dropped_paths::dropped_paths_text;
+use lanes_core::dropped_paths::{Dropped, dropped_text};
 use uuid::Uuid;
 
 use crate::keys::{Mods, bracketed_paste, encode_key};
@@ -22,6 +22,9 @@ pub const KEY_CONTEXT: &str = "Terminal";
 const FONT_SIZE: f32 = 14.0;
 /// Wheel lines that add up to one PgUp/PgDn sent to a full-screen app (one wheel notch).
 const LINES_PER_PAGE_KEY: f32 = 3.0;
+
+/// Bounds of the last paint and when it happened.
+type Painted = (Bounds<Pixels>, Instant);
 
 /// Cell geometry from the last layout, shared between painting and mouse handling.
 #[derive(Clone, Copy, Default)]
@@ -36,13 +39,15 @@ pub struct TerminalView {
     pub session: Arc<PtySession>,
     focus: FocusHandle,
     geometry: Rc<Cell<Geometry>>,
+    /// Where the terminal was last painted, and when, to tell whether a drop landed on it.
+    painted: Rc<Cell<Option<Painted>>>,
     selecting: bool,
     scroll_remainder: f32,
 }
 
 impl TerminalView {
     pub fn new(session_id: Uuid, session: Arc<PtySession>, cx: &mut Context<Self>) -> Self {
-        let view = Self { session_id, session, focus: cx.focus_handle(), geometry: Rc::default(), selecting: false, scroll_remainder: 0.0 };
+        let view = Self { session_id, session, focus: cx.focus_handle(), geometry: Rc::default(), painted: Rc::default(), selecting: false, scroll_remainder: 0.0 };
         view.start_repaint_loop(cx);
         view
     }
@@ -114,8 +119,19 @@ impl TerminalView {
     }
 
     fn on_drop_paths(&mut self, paths: &ExternalPaths, window: &mut Window, cx: &mut Context<Self>) {
+        self.take_drop(&Dropped::Paths(paths.paths().to_vec()), window, cx);
+    }
+
+    /// Whether `at` is on this terminal as painted in the frame that began at `frame_started`, so hidden ones never match.
+    pub fn shown_at(&self, at: Point<Pixels>, frame_started: Instant) -> bool {
+        self.painted.get().is_some_and(|(bounds, painted_at)| painted_at >= frame_started && bounds.contains(&at))
+    }
+
+    /// Types what was dropped into the input box, without submitting it.
+    pub fn take_drop(&mut self, dropped: &Dropped, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(text) = dropped_text(dropped) else { return };
         self.focus.focus(window, cx);
-        self.type_text(&dropped_paths_text(paths.paths()));
+        self.type_text(&text);
         cx.notify();
     }
 
@@ -202,7 +218,7 @@ impl Focusable for TerminalView {
 impl Render for TerminalView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let session = self.session.clone();
-        let geometry = self.geometry.clone();
+        let (geometry, painted) = (self.geometry.clone(), self.painted.clone());
         let focused = self.focus.is_focused(window);
         let palette = palette::active(cx);
         div()
@@ -220,7 +236,10 @@ impl Render for TerminalView {
             .drag_over::<ExternalPaths>(|style, _, _, _| style.opacity(0.8))
             .child(
                 canvas(
-                    move |bounds, window, _cx| prepare_frame(&session, &geometry, bounds, palette, window),
+                    move |bounds, window, _cx| {
+                        painted.set(Some((bounds, Instant::now())));
+                        prepare_frame(&session, &geometry, bounds, palette, window)
+                    },
                     move |_bounds, frame, window, cx| paint_frame(frame, focused, window, cx),
                 )
                 .size_full(),

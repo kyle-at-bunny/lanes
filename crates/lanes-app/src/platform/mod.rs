@@ -5,11 +5,11 @@ use gpui_kit::Modifiers;
 #[cfg(not(windows))]
 mod unix;
 #[cfg(not(windows))]
-pub use unix::{attach_parent_console, set_window_shown, show_startup_error};
+pub use unix::{accept_drops, attach_parent_console, set_window_shown, show_startup_error};
 #[cfg(windows)]
 mod windows;
 #[cfg(windows)]
-pub use windows::{attach_parent_console, set_window_shown, show_startup_error};
+pub use windows::{accept_drops, attach_parent_console, set_window_shown, show_startup_error};
 
 /// A monospace font that ships with the OS.
 pub const TERMINAL_FONT: &str = if cfg!(windows) {

@@ -85,7 +85,7 @@ Only status transitions seen while the app runs count, so a stale "your turn" fr
 
 - **Process:** each session runs in a pseudo-terminal via `portable-pty` (ConPTY on Windows).
 - **Emulation:** output feeds an `alacritty_terminal` grid. A custom GPUI element paints the grid as background quads and shaped text runs, roughly every frame when something changed.
-- **Input:** keystrokes are encoded to xterm sequences, honouring application-cursor mode and bracketed paste. Files dropped from Explorer are pasted as their paths.
+- **Input:** keystrokes are encoded to xterm sequences, honouring application-cursor mode and bracketed paste. Files dropped from Explorer are pasted as their paths; text dropped from a browser (such as an image's URL) is pasted as it is. Lanes replaces GPUI's OLE drop target on Windows (`platform/drop_target.rs`), because GPUI's only accepts files, and sends each drop to the terminal painted under the cursor.
 - **Resizing:** follows the element's size.
 - **When `claude` exits:** the pseudo-console is closed so its reader thread finishes.
 

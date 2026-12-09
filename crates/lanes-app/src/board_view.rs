@@ -17,6 +17,7 @@ use lanes_core::artifact_view::display_path;
 use lanes_core::board::Board;
 use lanes_core::cleanup::CleanupPlan;
 use lanes_core::cli::format_duration;
+use lanes_core::column_width::{self, ColumnWidth};
 use lanes_core::config::{ColumnDef, RowDef, TerminalMode, ThemeSetting};
 use lanes_core::paths::now_unix;
 use lanes_core::session::LaunchSpec;
@@ -34,9 +35,11 @@ mod automation;
 mod description;
 mod detail_split;
 mod details_dialog;
+mod drops;
 mod folders;
 mod lifecycle;
 mod pr_status;
+mod search;
 mod sessions_view;
 mod spend;
 mod split;
@@ -130,6 +133,11 @@ fn event_label(kind: EventKind) -> &'static str {
 }
 
 const COLUMN_MIN_WIDTH: f32 = 200.;
+const SLIM_COLUMN_MIN_WIDTH: f32 = 120.;
+/// A card plus the gap after it, and what sits above a column's cards (top bar, padding, column title), for guessing how many fit.
+const CARD_HEIGHT: f32 = 96.;
+const ABOVE_CARDS: f32 = 140.;
+const ROW_TITLE_HEIGHT: f32 = 36.;
 const BOARD_MIN_WIDTH: f32 = 320.;
 const ROW_MIN_HEIGHT: f32 = 240.;
 const DETAIL_MIN_WIDTH: f32 = 420.;
@@ -168,6 +176,8 @@ pub struct LanesApp {
     unreadable_tickets: Vec<String>,
     assistant: Option<Entity<TerminalView>>,
     show_assistant: bool,
+    /// When the latest frame began, so a drop only goes to a terminal painted in it.
+    frame_started: std::time::Instant,
     /// The assistant's conversation started with an older prompt than a new one would get.
     assistant_outdated: bool,
     config_mtime: Option<std::time::SystemTime>,
@@ -191,6 +201,9 @@ pub struct LanesApp {
     focused_artifact: Option<(String, String)>,
     /// The ticket whose Details & options dialog is open.
     details_ticket: Option<String>,
+    search: Option<search::TicketSearch>,
+    /// The archived ticket a search opened, highlighted in the Archive view.
+    archive_focus: Option<String>,
     spend: spend::SpendTracker,
     _split_resized: Subscription,
     _appearance: Subscription,
@@ -227,6 +240,7 @@ impl LanesApp {
             unreadable_tickets: Vec::new(),
             assistant: None,
             show_assistant: false,
+            frame_started: std::time::Instant::now(),
             assistant_outdated: false,
             config_mtime: None,
             folder_edit: None,
@@ -245,12 +259,15 @@ impl LanesApp {
             artifact_anchor: ScrollAnchor::for_handle(artifacts_scroll),
             focused_artifact: None,
             details_ticket: None,
+            search: None,
+            archive_focus: None,
             spend: Default::default(),
             _split_resized: split_resized,
             _appearance: appearance,
         };
         app.config_mtime = app.board_file_mtime();
         app.install_tray(window, cx);
+        app.accept_drops(window, cx);
         app.apply_theme(window, cx);
         app.reload_tickets(window, cx);
         app.start_refresh_loop(cx);
@@ -656,7 +673,9 @@ fn open_path(path: &Path) {
 
 impl Render for LanesApp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.frame_started = std::time::Instant::now();
         let details = self.render_details_dialog(cx);
+        let search = self.render_search_dialog(cx);
         v_flex()
             .relative()
             .size_full()
@@ -680,6 +699,7 @@ impl Render for LanesApp {
                     }),
             )
             .when_some(details, |this, dialog| this.child(dialog))
+            .when_some(search, |this, dialog| this.child(dialog))
     }
 }
 
@@ -697,6 +717,14 @@ impl LanesApp {
             .border_color(cx.theme().border)
             .child(div().font_weight(FontWeight::BOLD).child("Lanes"))
             .child(Button::new("new-ticket").label("New ticket").primary().small().on_click(cx.listener(|this, _, window, cx| this.show_new_ticket(window, cx))))
+            .child(
+                Button::new("search-tickets")
+                    .icon(IconName::Search)
+                    .label("Search")
+                    .outline()
+                    .small()
+                    .on_click(cx.listener(|this, _, window, cx| this.open_search(window, cx))),
+            )
             .child({
                 let tooltip =
                     format!("A {} session that can operate and reconfigure this board", lanes_core::agent::get(self.board.config.defaults.agent).display_name());
@@ -783,19 +811,22 @@ impl LanesApp {
     fn render_board(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let rows = self.board.config.board_rows();
         let board = match rows.as_slice() {
-            [(None, columns)] => self.render_columns("board-columns", columns, window, cx).flex_1().h_full().into_any_element(),
+            [(None, columns)] => self.render_columns("board-columns", columns, Self::cards_that_fit(1, window), window, cx).flex_1().h_full().into_any_element(),
             _ => v_flex()
                 .id("board-rows")
                 .size_full()
                 .gap_3()
                 .overflow_y_scroll()
-                .children(rows.iter().filter_map(|(row, columns)| Some(self.render_row((*row)?, columns, window, cx).into_any_element())))
+                .children(
+                    rows.iter()
+                        .filter_map(|(row, columns)| Some(self.render_row((*row)?, columns, Self::cards_that_fit(rows.len(), window), window, cx).into_any_element())),
+                )
                 .into_any_element(),
         };
         div().id("board").flex_1().min_w(px(BOARD_MIN_WIDTH)).h_full().p_2().on_click(cx.listener(|this, _, _, cx| this.close_right_panel(cx))).child(board)
     }
 
-    fn render_row(&self, row: &RowDef, columns: &[&ColumnDef], window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_row(&self, row: &RowDef, columns: &[&ColumnDef], fits: usize, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let count = self.tickets.iter().filter(|t| columns.iter().any(|c| c.id == t.column)).count();
         let theme = cx.theme().clone();
         v_flex()
@@ -809,11 +840,11 @@ impl LanesApp {
                     .child(div().text_sm().font_weight(FontWeight::BOLD).child(row.title().to_string()))
                     .child(div().text_xs().text_color(theme.muted_foreground).child(count.to_string())),
             )
-            .child(self.render_columns(SharedString::from(format!("row-{}", row.id)), columns, window, cx).flex_1().min_h_0())
+            .child(self.render_columns(SharedString::from(format!("row-{}", row.id)), columns, fits, window, cx).flex_1().min_h_0())
     }
 
-    fn render_columns(&self, id: impl Into<ElementId>, columns: &[&ColumnDef], window: &mut Window, cx: &mut Context<Self>) -> Stateful<Div> {
-        let columns: Vec<_> = columns.iter().map(|c| self.render_column(c, window, cx).into_any_element()).collect();
+    fn render_columns(&self, id: impl Into<ElementId>, columns: &[&ColumnDef], fits: usize, window: &mut Window, cx: &mut Context<Self>) -> Stateful<Div> {
+        let columns: Vec<_> = columns.iter().map(|c| self.render_column(c, fits, window, cx).into_any_element()).collect();
         h_flex().id(id).gap_2().items_start().overflow_x_scroll().children(columns)
     }
 
@@ -826,14 +857,26 @@ impl LanesApp {
         }
     }
 
-    fn render_column(&self, column: &ColumnDef, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    /// How many cards stack in one column when the board's height is split between `rows` rows.
+    fn cards_that_fit(rows: usize, window: &Window) -> usize {
+        let board_height = f32::from(window.viewport_size().height) - ABOVE_CARDS;
+        let per_row = if rows > 1 { (board_height / rows as f32).max(ROW_MIN_HEIGHT) - ROW_TITLE_HEIGHT } else { board_height };
+        column_width::cards_that_fit(per_row, CARD_HEIGHT)
+    }
+
+    fn render_column(&self, column: &ColumnDef, fits: usize, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let column_id = column.id.clone();
         let cards: Vec<_> = self.tickets.iter().filter(|t| t.column == column.id).map(|t| self.render_card(t, cx).into_any_element()).collect();
+        let count = cards.len();
+        let new_ticket_form =
+            (column.id == self.board.config.first_column().id).then(|| self.render_new_ticket_form(window, cx).map(|form| form.into_any_element())).flatten();
+        let width = ColumnWidth::for_cards(count, fits).max(if new_ticket_form.is_some() { ColumnWidth::Normal } else { ColumnWidth::Slim });
         let theme = cx.theme();
         v_flex()
             .id(SharedString::from(format!("column-{}", column.id)))
             .flex_1()
-            .min_w(px(COLUMN_MIN_WIDTH))
+            .flex_grow(width.share())
+            .min_w(px(Self::column_min_width(width)))
             .h_full()
             .gap_2()
             .p_2()
@@ -845,13 +888,29 @@ impl LanesApp {
                 h_flex()
                     .justify_between()
                     .child(div().font_weight(FontWeight::SEMIBOLD).child(column.title().to_string()))
-                    .child(div().text_xs().text_color(theme.muted_foreground).child(cards.len().to_string())),
+                    .child(div().text_xs().text_color(theme.muted_foreground).child(count.to_string())),
             )
             .when_some(column.cwd.clone(), |this, cwd| this.child(div().text_xs().text_color(theme.muted_foreground).child(cwd)))
-            .when(column.id == self.board.config.first_column().id, |this| {
-                this.when_some(self.render_new_ticket_form(window, cx), |this, form| this.child(keep_clicks("new-ticket-form", form)))
-            })
-            .child(v_flex().id(SharedString::from(format!("cards-{}", column.id))).flex_1().gap_2().overflow_y_scroll().children(cards))
+            .when_some(new_ticket_form, |this, form| this.child(keep_clicks("new-ticket-form", form)))
+            .child(Self::render_card_stacks(&column.id, cards, width.cards_across()))
+    }
+
+    fn column_min_width(width: ColumnWidth) -> f32 {
+        match width {
+            ColumnWidth::Slim => SLIM_COLUMN_MIN_WIDTH,
+            ColumnWidth::Normal => COLUMN_MIN_WIDTH,
+            ColumnWidth::Wide => COLUMN_MIN_WIDTH * 2.,
+        }
+    }
+
+    /// Cards in `across` stacks side by side, dealt left to right so the order still reads row by row.
+    fn render_card_stacks(column_id: &str, cards: Vec<AnyElement>, across: usize) -> impl IntoElement {
+        let mut stacks: Vec<Vec<AnyElement>> = (0..across).map(|_| Vec::new()).collect();
+        for (index, card) in cards.into_iter().enumerate() {
+            stacks[index % across].push(card);
+        }
+        let stacks = stacks.into_iter().map(|cards| v_flex().flex_1().min_w_0().gap_2().children(cards));
+        h_flex().id(SharedString::from(format!("cards-{column_id}"))).flex_1().items_start().gap_2().overflow_y_scroll().children(stacks)
     }
 
     fn render_new_ticket_form(&self, _window: &mut Window, cx: &mut Context<Self>) -> Option<impl IntoElement> {

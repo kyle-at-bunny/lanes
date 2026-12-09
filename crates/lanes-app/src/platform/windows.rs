@@ -1,5 +1,37 @@
-use gpui_kit::{App, Window};
+use std::rc::Rc;
+
+use gpui_kit::{App, Pixels, Point, Window, point, px};
+use lanes_core::dropped_paths::Dropped;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+
+#[path = "drop_target.rs"]
+mod drop_target;
+
+/// Lets files and text (such as an image's URL dragged out of a browser) be dropped on the window; `on_drop` gets
+/// them with the position in window coordinates, on the next turn of the UI loop.
+pub fn accept_drops(window: &Window, cx: &App, on_drop: impl Fn(Dropped, Point<Pixels>, &mut Window, &mut App) + 'static) {
+    let Some(hwnd) = hwnd(window) else { return };
+    let on_drop = Rc::new(on_drop);
+    let (executor, async_cx, handle) = (cx.foreground_executor().clone(), cx.to_async(), window.window_handle());
+    let deliver: drop_target::Deliver = Rc::new(move |dropped, at| {
+        let (on_drop, mut async_cx) = (on_drop.clone(), async_cx.clone());
+        let task = executor.spawn(async move {
+            let _ = handle.update(&mut async_cx, |_, window, cx| {
+                let scale = window.scale_factor();
+                on_drop(dropped, point(px(at.x as f32 / scale), px(at.y as f32 / scale)), window, cx);
+            });
+        });
+        task.detach();
+    });
+    let _ = drop_target::install(::windows::Win32::Foundation::HWND(hwnd as _), deliver);
+}
+
+fn hwnd(window: &Window) -> Option<isize> {
+    match HasWindowHandle::window_handle(window).ok()?.as_raw() {
+        RawWindowHandle::Win32(win32) => Some(win32.hwnd.get()),
+        _ => None,
+    }
+}
 
 /// Subcommands are run by the agent CLI, so they need the console the GUI subsystem doesn't get by default.
 pub fn attach_parent_console() {
@@ -32,10 +64,9 @@ pub fn set_window_shown(window: &Window, _cx: &App, shown: bool) {
     }
     const SW_HIDE: i32 = 0;
     const SW_RESTORE: i32 = 9;
-    let Ok(handle) = HasWindowHandle::window_handle(window) else { return };
-    if let RawWindowHandle::Win32(win32) = handle.as_raw() {
+    if let Some(hwnd) = hwnd(window) {
         unsafe {
-            ShowWindow(win32.hwnd.get(), if shown { SW_RESTORE } else { SW_HIDE });
+            ShowWindow(hwnd, if shown { SW_RESTORE } else { SW_HIDE });
         }
     }
 }

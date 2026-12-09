@@ -1,6 +1,7 @@
 //! macOS and Linux. Best effort: compiled in CI, not exercised by tests.
 
-use gpui_kit::{App, Window};
+use gpui_kit::{App, Pixels, Point, Window};
+use lanes_core::dropped_paths::Dropped;
 
 pub fn attach_parent_console() {}
 
@@ -18,3 +19,6 @@ pub fn set_window_shown(window: &Window, cx: &App, shown: bool) {
         false => window.minimize_window(),
     }
 }
+
+/// GPUI's own drop target already delivers files to the terminal here; text drops aren't supported.
+pub fn accept_drops(_window: &Window, _cx: &App, _on_drop: impl Fn(Dropped, Point<Pixels>, &mut Window, &mut App) + 'static) {}

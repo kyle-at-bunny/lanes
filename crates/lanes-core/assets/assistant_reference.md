@@ -31,6 +31,7 @@
 ## What the user does in the app
 You can't click in Lanes, so when the user asks how to do something there, point them to it:
 - **New ticket** (top bar); drag a card onto a column, or onto another card to reorder.
+- Column widths are automatic: empty columns are slim, and one with more cards than fit its height goes double width with cards two across. There is no setting for it.
 - **On a ticket:**
   - **Start / Resume session** runs the stage's session. **Request handoff** asks the session to write its outputs.
     **Suspend** stops it, to resume later.
@@ -45,6 +46,8 @@ You can't click in Lanes, so when the user asks how to do something there, point
 - **Details & options dialog:** the ticket's agent and lean choice (before its first session), working folders,
   action buttons and token spend.
 - **Top bar:**
+  - **Search** (a modal that finds tickets by id, title, description or work item key; archived ones only with
+    **Include archived tickets** ticked);
   - **Archive** (restore or delete archived tickets);
   - **Sessions** (every session Lanes created; Stop, Forget, Forget all unlinked);
   - **Assistant** (this session; **Reset** in its panel starts you fresh);

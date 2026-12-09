@@ -61,6 +61,7 @@ impl LanesApp {
 
     pub(super) fn toggle_archive(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.show_archive = !self.show_archive;
+        self.archive_focus = None;
         if self.show_archive {
             self.show_sessions = false;
             self.reload_archive(window, cx);
@@ -68,7 +69,7 @@ impl LanesApp {
         cx.notify();
     }
 
-    fn reload_archive(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn reload_archive(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         match self.board.tickets.list_archived() {
             Ok(archived) => self.archived = archived,
             Err(err) => self.notify_error(&err, window, cx),
@@ -117,6 +118,7 @@ impl LanesApp {
             .iter()
             .map(|ticket| {
                 let id = ticket.id.clone();
+                let focused = self.archive_focus.as_deref() == Some(ticket.id.as_str());
                 h_flex()
                     .gap_3()
                     .px_3()
@@ -124,6 +126,7 @@ impl LanesApp {
                     .rounded_md()
                     .border_1()
                     .border_color(theme.border)
+                    .when(focused, |this| this.border_color(theme.primary).bg(theme.primary.opacity(0.08)))
                     .child(div().w(px(90.)).flex_none().text_xs().text_color(theme.muted_foreground).child(ticket.id.clone()))
                     .child(div().flex_1().min_w_0().text_sm().truncate().child(ticket.title.clone()))
                     .child(div().flex_none().text_xs().text_color(theme.muted_foreground).child(plural(ticket.sessions.len(), "stage session", "stage sessions")))
