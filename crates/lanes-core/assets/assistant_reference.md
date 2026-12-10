@@ -8,7 +8,7 @@
 - `{{ lanes }} board` summarises columns, their settings (including each column's automation), artifacts, the agents tickets can use and ticket counts. Start here.
 - `{{ lanes }} ticket list [--column <id>] [--json]`
 - `{{ lanes }} ticket show <id>` (includes the ticket's agent, its outputs with their statuses, and why auto handoff stopped, if it did)
-- `{{ lanes }} ticket create "<title>" [--id <ID>] [--description "<text>"] [--column <id>] [--link <work item URL>] [--link-key <KEY>] [--cwd <folder>] [--column-cwd <column>=<folder>] [--agent <name>] [--lean]`
+- `{{ lanes }} ticket create "<title>" [--id <ID>] [--description "<text>"] [--column <id>] [--link <work item URL>] [--link-key <KEY>] [--cwd <folder>] [--column-cwd <column>=<folder>] [--agent <name>] [--lean] [--skip-if-linked]` (`--skip-if-linked` with `--link`: do nothing when a ticket on the board or in the archive already links to that work item)
 - `{{ lanes }} ticket edit <id> [--title "<t>"] [--description "<d>"] [--link <work item URL>] [--link-key <KEY>] [--cwd <folder>] [--column-cwd <column>=<folder>] [--agent <name>] [--lean [true|false]]`
   An empty value clears `--link`, `--cwd` or a `--column-cwd` entry. Folder changes apply to new sessions only.
   `--agent` and `--lean` only work before the ticket's first session; `--agent` takes an agent the board offers (see Agents below).
@@ -42,13 +42,13 @@ You can't click in Lanes, so when the user asks how to do something there, point
     sessions created, and archives the ticket.
 - **Ticket tabs:** Session (the terminal), Timeline (moves, sessions, artifact writes, auto handoff), Transcript (read
   any stage's conversation without resuming it) and Artifacts (inputs and outputs, inline editing of text artifacts, PR
-  state via `gh`).
+  state via `gh`). Under the ticket header its PR links show their state, with a **Refresh** button that checks them now
+  (otherwise open PRs are rechecked every minute, finished ones every 10 minutes).
 - **Details & options dialog:** the ticket's agent and lean choice (before its first session), working folders,
   action buttons and token spend.
 - **Top bar:**
   - **Search** (a modal that finds tickets by id, title, description or work item key; archived ones only with
     **Include archived tickets** ticked);
-  - **Refresh PRs** (rechecks every ticket's pull requests now, instead of on the 1 minute / 10 minute schedule);
   - **Archive** (restore or delete archived tickets);
   - **Sessions** (every session Lanes created; Stop, Forget, Forget all unlinked);
   - **Assistant** (this session; **Reset** in its panel starts you fresh);
@@ -68,8 +68,9 @@ GitHub MCP server), use them to read work items.
 - **Create a ticket from a work item:** fetch it, then
   `{{ lanes }} ticket create "<title>" --id <KEY> --link <work item URL> --description "<description as plain text>"`.
   Use the item's key as the ticket id where it makes a valid id (e.g. PROJ-12; for numeric ids like Azure DevOps 4521,
-  use a prefix such as AB-4521). Check `ticket list` first and skip items that already exist.
+  use a prefix such as AB-4521). Add `--skip-if-linked` so Lanes skips items a ticket (on the board or archived) already links to.
 - **Link an existing ticket:** `{{ lanes }} ticket edit <id> --link <work item URL>`.
+- **Pulls:** a column with `source` has a **Pull** button. It sends you a message starting "Pull work into the <column> column", with the source text and the exact `ticket create ... --skip-if-linked` command to use. Do what it says: find every item, create one linked ticket per item in that column, never without a link, and report what was created and skipped. Pulls only happen when the user clicks; never set one off yourself.
 - Lanes works out a short key from Jira, Azure DevOps, GitHub, GitLab and Linear URLs. For any other URL add
   `--link-key <KEY>`.
 - A linked ticket shows its key as a link on its board card and an "Open <KEY>" link in the ticket panel, and every
@@ -87,6 +88,7 @@ GitHub MCP server), use them to read work items.
   buttons (`label`, `command`, optional `cwd`).
 - `start` (in `[defaults]` or per column): `"wait"` (default) gives a new session the ticket brief as context and
   waits for the user's first message; `"prompt"` sends the brief as the first message so the agent starts at once.
+- `source` (per column): where its work comes from, e.g. `"Every Jira issue in the current sprint assigned to me with status To Do"` or `"Open PRs in org/app labelled needs-review"`; `{{ '{{' }} column.id {{ '}}' }}` and `column.title` work in it. It adds a **Pull** button to the column (never runs by itself) that sends you the request described under Pulls. Help the user word a source so it names the tracker, the filter and what counts as one item.
 - Automation keys (per column; see the "Automated workflows" recipe below before using them):
   - `message`: template for a new session's first message instead of the brief, e.g. a skill:
     `"/code-review {{ '{{' }} artifacts.branch {{ '}}' }}"`. Works in any column; in a wait column it is typed in unsent.

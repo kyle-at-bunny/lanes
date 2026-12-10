@@ -267,6 +267,10 @@ pub struct ColumnDef {
     /// The artifacts that matter to tickets here, besides those it consumes and produces; others are hidden from its cards' Status list and the Artifacts tab. Unset: all of them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub artifacts: Option<Vec<String>>,
+    /// Where this column's work comes from, e.g. "Every Jira issue in the current sprint assigned to me with status To Do". The column's
+    /// Pull button sends it to the board assistant, which creates a linked ticket here per item and skips ones already on the board.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
     /// Template for a new session's first message, e.g. a skill: "/code-review {{ artifacts.branch }}". The brief then goes in the system prompt.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,

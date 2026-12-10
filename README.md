@@ -33,15 +33,17 @@ Lanes is a task manager first: by default you decide when a ticket moves, and co
 - **One session per ticket per stage.** Each column has its own prompt template, working directory, model and permission mode. Sessions resume by ID when a ticket comes back. **Request handoff** asks a running session to write its stage outputs, and **Suspend** stops it so you can resume it later.
 - **Explicit hand-offs.** Columns declare the artifacts they `consume` and `produce`: a markdown file, a short piece of text, or an HTML page (mockups, reports) that opens in your browser. Each new session gets the ticket brief and its inputs as context and waits for your first message (or starts straight away with `start = "prompt"`). Lanes warns you if you move a ticket on before its outputs exist.
 - **Automated columns.** A column can start its session as soon as a ticket arrives (`auto_start`), open with a templated message such as a skill (`message = "/code-review {{ artifacts.branch }}"`), and move the ticket on by itself when its outputs are written (`auto_handoff`), routed by their status (`route = { "NOT OKAY" = "dev" }`) with a cap on review loops. See [Automated columns](docs/configuration.md#automated-columns).
-- **Artifacts tab.** A stage's inputs and outputs, who wrote each one and when, markdown rendering, inline editing of text artifacts, clickable PR links and repo folders, and PR state, CI results, review decision and unresolved comments via `gh`, shown next to each link and under the ticket header, where each PR has a copy-link button (with a card badge like "1 PR · 1 open · changes requested · 2 unresolved"). Collapse a long artifact such as the plan to its header with ▾; Lanes remembers which artifacts you keep collapsed. Artifacts can also carry a one-word status picked by their stage from a list you define (e.g. PASSED / FAILED, with your own choice of which are green and red), shown in a collapsible **Status** list on each card; click a row to jump to that artifact.
+- **Work sources.** Give a column a `source` such as "everything in the current sprint assigned to me" and its **Pull** button has the board assistant add a linked ticket per item, skipping ones already on the board. See [Work sources](docs/configuration.md#work-sources).
+- **Shared sessions.** Columns with the same `session_group` share one Claude session per ticket, so a ticket that goes Auto Dev → Review → Manual Dev picks up the Auto Dev conversation in Manual Dev, told it has moved to a new stage. See [Shared sessions](docs/configuration.md#shared-sessions).
+- **Artifacts tab.** A stage's inputs and outputs, who wrote each one and when, markdown rendering, inline editing of text artifacts, clickable PR links and repo folders, and PR state, CI results, review decision and unresolved comments via `gh`, shown next to each link and under the ticket header, where each PR has a copy-link button and **Refresh** rechecks the ticket's PRs straight away (with a card badge like "1 PR · 1 open · changes requested · 2 unresolved"). Collapse a long artifact such as the plan to its header with ▾; Lanes remembers which artifacts you keep collapsed. Artifacts can also carry a one-word status picked by their stage from a list you define (e.g. PASSED / FAILED, with your own choice of which are green and red), shown in a collapsible **Status** list on each card, each row named after its stage or your own `label`; click a row to jump to that artifact.
 - **Embedded terminal.** Each `claude` session runs in a GPU-rendered terminal backed by a pseudo-terminal (ConPTY on Windows) and `alacritty_terminal`, with selection, scrollback and bracketed paste. If you'd rather use an external terminal (Windows Terminal tabs on Windows), set `terminal = "external"`.
 - **Live status at a glance.** Cards show whether a session is working, needs input or is waiting on you, plus its context-window usage. The top bar tracks your 5-hour and weekly plan limits.
 - **Board assistant.** A dedicated Claude session that can operate the board for you: create and move tickets, add a column, rewrite a stage's prompt, set up statuses or split the board into separate workflows. Config changes hot-reload.
-- **Search.** Find any ticket from the header by id, title, description or work item key, with the archive left out unless you include it.
+- **Search.** Find any ticket from the header by id, title, description or work item key, and press Enter to open the best match. The archive is left out unless you include it.
 - **Rows.** Split the board into rows, each with its own columns, such as a product pipeline above an R&D lane, and drag tickets between them. See [Rows](docs/configuration.md#rows).
 - **Columns size to their work.** Empty columns shrink to half width, and a column with more cards than fit its height doubles in width and shows cards two across, so more of the board fits without scrolling.
 - **Per-ticket choices.** Before a ticket's first session you can pick its coding agent (when the board offers more than one) and turn on lean, token-saving sessions for just that ticket.
-- **Works with any tracker.** Link a ticket to its Jira, Azure DevOps, GitHub, GitLab or Linear work item (or anything with a URL). The key appears as a link on the card and the URL is passed to Claude. To import work items, give the board assistant your tracker's MCP server and ask it. Lanes holds no tracker credentials.
+- **Works with any tracker.** Link a ticket to its Jira, Azure DevOps, GitHub, GitLab or Linear work item (or anything with a URL). The key appears as a link on the card and the URL is passed to Claude. To import work items, give the board assistant your tracker's MCP server and ask it, or set a column's `source` and click **Pull**. Lanes holds no tracker credentials, and keeps itself out of your work: sessions are told never to put Lanes ticket ids, stage names or anything else about Lanes in code, commits, PRs or comments.
 - **Editable tickets.** The ticket panel shows the full description, scrolling when it's long, with **Edit description** to change it in place. Less-used settings (the ticket's agent and lean choice, its working folder, action buttons and spend) sit in **Details & options**, so the panel stays focused on the session.
 - **Resizable ticket panel.** Drag the divider, or switch between a wide and a narrow panel. Drag the line under the ticket details to give the session more height.
 - **Token spend.** `lanes spend` and each ticket's **Details & options** dialog show what each ticket and stage cost, read from Claude Code's own transcripts. Optional lean mode keeps stage sessions small with a context limit and a **Hand off to a fresh session** button, and an A/B mode measures whether that helps. See [`[spend]`](docs/configuration.md#spend).
@@ -130,8 +132,10 @@ Plan → Dev → Review → QA is only the starter board. The columns are whatev
 - **Per-stage behaviour.** Each column sets its own prompt, folder, model, effort, permission mode, whether Claude starts straight away, and its own action buttons and cleanup command.
 - **Several workflows on one board.** Give each column an `artifacts` list and a ticket only sees its own workflow's artifacts, on its card and in the ticket panel. An R&D column, a column for reviewing other people's PRs and a Backlog → Dev → Review → QA → Done pipeline can share one board without mixing.
 - **A finish line anywhere.** Mark the column where tickets are finished with `done = true` (it offers **Finish & clean up**), so columns after it, like a sandbox, aren't treated as done.
-- **Outcomes at a glance.** Give an artifact `statuses` (e.g. PASSED / FAILED) and its stage sets one; `good` and `bad` choose which show green and red on the card.
+- **Outcomes at a glance.** Give an artifact `statuses` (e.g. PASSED / FAILED) and its stage sets one; `good` and `bad` choose which show green and red on the card, and `label` names its row.
 - **Stages that run themselves.** `auto_start`, `auto_handoff` and `route` turn a run of columns into a pipeline, e.g. a review column that runs a `/code-review` skill and sends NOT OKAY back to Dev, with your own columns left as checkpoints.
+- **One conversation across stages.** Give columns the same `session_group` and they continue one Claude session per ticket instead of starting a fresh one in each.
+- **Pull work in from your tracker.** A column's `source` (e.g. "open PRs where I'm a requested reviewer") gives it a **Pull** button that fills it with linked tickets, never duplicating one.
 
 For example, a lighter board for small changes:
 
@@ -212,8 +216,9 @@ model = "opus"
 ```
 
 See [docs/configuration.md](docs/configuration.md) for every option, including:
-- artifact `statuses` and their colours, per-column `artifacts` lists and `done` columns;
-- automated columns (`message`, `auto_start`, `auto_handoff`, `route`, `max_loops`);
+- artifact `statuses`, their colours and row `label`, per-column `artifacts` lists and `done` columns;
+- rows (`[[rows]]`) and shared sessions (`session_group`);
+- automated columns (`message`, `auto_start`, `auto_handoff`, `route`, `max_loops`) and work sources (`source`);
 - agents (`agent`, `agents`, `[agents.<name>] path`) and token spend (`[spend]`);
 - prompt template variables;
 - action buttons and cleanup commands;
@@ -231,6 +236,7 @@ Click **Assistant** to open a Claude session that runs in your board folder and 
 > *"Give QA a PASSED / FAILED status and Peer Review an OKAY / NOT OKAY one, with failures in red."*
 > *"Split the board into my R&D column, my peer-review column and the main workflow, so they don't show each other's artifacts."*
 > *"Make Review run by itself with my code-review skill, and send anything NOT OKAY back to Dev."*
+> *"Give my To do column a source that pulls everything in the current sprint assigned to me."*
 > *"I'm new to Lanes. Show me how a ticket goes from plan to done."*
 
 It runs the [`lanes` CLI](docs/cli.md) (pre-approved) and edits `board.toml` and prompts. Those edits still ask for your approval, and invalid configs are rejected without disturbing the running board. Its built-in reference covers every option and includes step-by-step recipes for statuses, several workflows on one board and automated workflows. So it knows, for example, to give every column of a pipeline the same `artifacts` list, not to guess statuses for tickets that are already under way, and what an automated column can't do unattended. It also knows the app's buttons and panels, so it can tell you where to click for things it can't do itself.
@@ -282,6 +288,9 @@ They stop, but each is resumable by ID from its card, and the conversation is in
 
 **Can a stage see what earlier stages discussed?**
 Only through artifacts. That's the point. The **Transcript** tab lets *you* read any stage's conversation.
+
+**Will Lanes show up in my commits or PRs?**
+It shouldn't. Every ticket session is told that Lanes is a private local tool and that its ticket ids, stage and artifact names, board paths and commands must stay out of code, commits, PRs, comments and anything else that leaves your machine. Where an id is wanted it suggests the ticket's linked work item key instead. Sessions created before this rule existed don't have it.
 
 **Where is my data?**
 In `~/.lanes` (board, prompts, tickets, artifacts, Lanes state) and in Claude Code's own `~/.claude/projects` (session transcripts). Nothing is sent anywhere except by Claude Code itself (including any MCP servers you give it).

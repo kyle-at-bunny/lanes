@@ -161,6 +161,7 @@ permission_mode = "plan"
 | `cleanup` | Command run during **Finish & clean up** in this stage's session folder. |
 | `done` | `true` marks the column where tickets are finished: their panel offers **Finish & clean up** (automatically on arrival with `cleanup_on_done`), and `lanes spend` counts them as finished. Several columns can set it. If none does, the last column (of each [row](#rows)) is the done column, so columns after Done (a sandbox, say) need one column marked `done`. |
 | `artifacts` | The artifacts that matter to tickets in this column, besides the ones it consumes and produces, e.g. `["research"]`. Others are hidden from its cards' **Status** list and the **Other** group of the Artifacts tab, so separate workflows on one board (an R&D column, a peer-review column, a main pipeline) don't show each other's artifacts. Unset: every artifact shows. |
+| `source` | Where the column's work comes from, in plain words for the board assistant, e.g. `"Every Jira issue in the current sprint assigned to me with status To Do"`. Adds a **Pull** button to the column; it never runs by itself. See [Work sources](#work-sources). |
 | `message` | Template for a new session's first message, instead of the ticket brief (which then goes in the system prompt). Use it to run a skill or slash command: `"/code-review {{ artifacts.branch }}"`. In wait columns it is typed in unsent; otherwise it is sent. See [Automated columns](#automated-columns). |
 | `auto_start` | `true` starts the session as soon as a ticket arrives, whether you, the assistant or the CLI moved it or created it there. Implies `start = "prompt"`, and re-entry messages are sent rather than drafted. |
 | `auto_handoff` | `true` moves the ticket on by itself when the session finishes a turn with its outputs written. See [Automated columns](#automated-columns). |
@@ -249,6 +250,29 @@ route = { "NOT OKAY" = "dev" }  # OKAY goes on to the next column
 - **What stops automation.** Permission prompts (pick a `permission_mode` that suits unattended work), sessions in external terminals that need a nudge (Lanes can't type into them), and the app not running: auto handoff happens in the app, so a session that finishes while Lanes is closed waits for you.
 - **Seeing what it does.** `lanes board` lists each column's automation, `lanes config check` warns about settings that won't work as intended (OpenCode tickets, external terminals, unattended columns without a `permission_mode`), and `lanes ticket show` says why auto handoff stopped for a ticket. The board assistant knows all of this and can set up a workflow for you.
 - **Skills.** `message` is sent as the user's message, so a skill that only runs when the user types it (such as `/steward`) runs. A skill that watches something for days never finishes its turn in the usual sense; leave `auto_handoff` off for that column.
+
+### Work sources
+
+A column can say where its work comes from, and pull it in when you ask:
+
+```toml
+[[columns]]
+id = "todo"
+title = "To do"
+source = "Every Jira issue in the current sprint assigned to me with status To Do"
+
+[[columns]]
+id = "review_queue"
+title = "To review"
+source = """Open PRs in BunnyWay/app where I'm a requested reviewer.
+Use the PR title as the ticket title."""
+```
+
+- **Pull.** A column with a `source` has a **Pull** button in its header. Clicking it opens the board assistant and sends it the source, with instructions to create one ticket in that column per item it finds, each linked to the item's URL. It only happens when you click: nothing pulls on a schedule or when the app starts.
+- **No duplicates.** The assistant creates each ticket with `lanes ticket create ... --link <URL> --skip-if-linked`, so an item a ticket already links to, on the board or in the archive, is skipped. Links match whatever their case, a trailing slash or a `#fragment`. Pull as often as you like.
+- **Tools.** The assistant reads the tracker with whatever tools its agent has, such as a Jira or Atlassian MCP server or the GitHub CLI. Name the tracker and the filter in the source.
+- **Templates.** `{{ column.id }}` and `{{ column.title }}` work in `source`.
+- **External terminals** can't be typed into, so there the request is put on the clipboard for you to paste into the assistant.
 
 ## Working folders
 

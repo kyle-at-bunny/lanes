@@ -51,6 +51,13 @@ impl LanesApp {
         cx.notify();
     }
 
+    /// Shows the assistant panel, starting its session if it isn't running.
+    pub(super) fn open_assistant(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.show_assistant = true;
+        self.ensure_assistant(window, cx);
+        self.check_assistant_prompt();
+    }
+
     fn check_assistant_prompt(&mut self) {
         self.assistant_outdated = assistant::prompt_outdated(&self.board.home, &self.board.lanes_exe);
     }

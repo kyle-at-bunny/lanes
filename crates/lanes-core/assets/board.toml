@@ -66,6 +66,7 @@ statuses = ["PASSED", "FAILED"]
 [[columns]]
 id = "backlog"
 title = "Backlog"
+# source = "Every Jira issue in the current sprint assigned to me with status To Do"   # optional: a Pull button that has the board assistant add these as linked tickets
 
 [[columns]]
 id = "plan"

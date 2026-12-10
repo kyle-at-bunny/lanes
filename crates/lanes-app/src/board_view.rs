@@ -46,6 +46,7 @@ mod sessions_view;
 mod spend;
 mod split;
 mod status_summary;
+mod work_source;
 
 use crate::palette::TerminalThemeChoice;
 use crate::pty::{GridSize, PtySession};
@@ -544,7 +545,7 @@ impl LanesApp {
             handle.focus(window, cx);
         }
         if let Some(draft) = spec.draft {
-            type_draft_when_ready(terminal.clone(), draft, cx);
+            type_when_ready(terminal.clone(), draft, false, cx);
         }
         self.terminals.insert(spec.session_id, terminal);
         Ok(())
@@ -646,8 +647,8 @@ impl LanesApp {
 const DRAFT_SETTLE: Duration = Duration::from_millis(800);
 const DRAFT_TYPE_ANYWAY: Duration = Duration::from_secs(20);
 
-/// Types the draft into Claude's input box once its UI has drawn and gone quiet, so the keystrokes aren't lost during startup.
-fn type_draft_when_ready(terminal: Entity<TerminalView>, draft: String, cx: &mut Context<LanesApp>) {
+/// Types `text` into the input box once the session has drawn and gone quiet, so keystrokes aren't lost during startup; `submit` sends it.
+pub(super) fn type_when_ready(terminal: Entity<TerminalView>, text: String, submit: bool, cx: &mut Context<LanesApp>) {
     cx.spawn(async move |_, cx| {
         let started = std::time::Instant::now();
         loop {
@@ -658,7 +659,7 @@ fn type_draft_when_ready(terminal: Entity<TerminalView>, draft: String, cx: &mut
             }
             let settled = started.elapsed() > Duration::from_secs(2) && quiet >= DRAFT_SETTLE;
             if settled || started.elapsed() > DRAFT_TYPE_ANYWAY {
-                terminal.read_with(cx, |view, _| view.type_text(&draft));
+                terminal.read_with(cx, |view, _| if submit { view.send_text(&text) } else { view.type_text(&text) });
                 break;
             }
         }
@@ -743,7 +744,6 @@ impl LanesApp {
             .when(limits.is_none() && self.board.config.agent_choices().iter().any(|kind| agent::get(*kind).capabilities().usage), |this| {
                 this.child(div().text_xs().text_color(cx.theme().muted_foreground).child("plan usage appears after the first response"))
             })
-            .children(self.render_refresh_prs_button(cx))
             .child({
                 let label = if self.show_sessions { "Back to board" } else { "Sessions" };
                 Button::new("toggle-sessions").label(label).ghost().small().on_click(cx.listener(|this, _, window, cx| this.toggle_sessions(window, cx)))
@@ -864,6 +864,7 @@ impl LanesApp {
             (column.id == self.board.config.first_column().id).then(|| self.render_new_ticket_form(window, cx).map(|form| form.into_any_element())).flatten();
         let (scroll, width) = self.column_layout(&column.id, count);
         let width = width.max(if new_ticket_form.is_some() { ColumnWidth::Normal } else { ColumnWidth::Slim });
+        let pull = self.render_pull_button(column, cx).map(|button| keep_clicks("pull", button).into_any_element());
         let theme = cx.theme();
         v_flex()
             .id(SharedString::from(format!("column-{}", column.id)))
@@ -879,8 +880,9 @@ impl LanesApp {
             .on_drop(cx.listener(move |this, dragged: &DraggedTicket, window, cx| this.request_move(dragged.id.clone(), column_id.clone(), None, window, cx)))
             .child(
                 h_flex()
-                    .justify_between()
-                    .child(div().font_weight(FontWeight::SEMIBOLD).child(column.title().to_string()))
+                    .gap_1()
+                    .child(div().flex_1().min_w_0().font_weight(FontWeight::SEMIBOLD).child(column.title().to_string()))
+                    .children(pull)
                     .child(div().text_xs().text_color(theme.muted_foreground).child(count.to_string())),
             )
             .when_some(column.cwd.clone(), |this, cwd| this.child(div().text_xs().text_color(theme.muted_foreground).child(cwd)))

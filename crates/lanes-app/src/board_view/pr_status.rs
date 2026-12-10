@@ -79,26 +79,12 @@ impl LanesApp {
         .detach();
     }
 
-    /// Refetches every PR status now instead of waiting for its next scheduled check.
-    fn refresh_pr_statuses_now(&mut self, cx: &mut Context<Self>) {
-        self.prs.cache.expire_all();
+    /// Refetches the ticket's PR statuses now instead of waiting for their next scheduled check.
+    fn refresh_ticket_prs(&mut self, ticket_id: &str, cx: &mut Context<Self>) {
+        let links = self.prs.links(ticket_id).to_vec();
+        self.prs.cache.expire(&links);
         self.refresh_pr_statuses(cx);
         cx.notify();
-    }
-
-    /// The header's "Refresh PRs" button, spinning while statuses are fetched; none when PR checks are off.
-    pub(super) fn render_refresh_prs_button(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
-        if self.board.config.defaults.pr_provider == PrProviderKind::None {
-            return None;
-        }
-        let button = Button::new("refresh-prs")
-            .label("Refresh PRs")
-            .ghost()
-            .small()
-            .loading(self.prs.cache.fetching())
-            .tooltip("Check every ticket's pull requests now")
-            .on_click(cx.listener(|this, _, _, cx| this.refresh_pr_statuses_now(cx)));
-        Some(button)
     }
 
     /// The card's PR row: chips like "2 PRs · 1 failing", "changes requested", "3 unresolved" that wrap on a narrow card.
@@ -119,11 +105,12 @@ impl LanesApp {
     }
 
     /// The ticket's PR links under its header, each as a short link with its status chips.
-    pub(super) fn render_pr_links(&self, ticket_id: &str, cx: &App) -> Option<AnyElement> {
+    pub(super) fn render_pr_links(&self, ticket_id: &str, cx: &mut Context<Self>) -> Option<AnyElement> {
         let links = self.prs.links(ticket_id);
         if links.is_empty() {
             return None;
         }
+        let refresh = self.render_refresh_prs_button(ticket_id, links, cx);
         let theme = cx.theme();
         let rows: Vec<_> = links
             .iter()
@@ -148,8 +135,22 @@ impl LanesApp {
                 .text_xs()
                 .child(div().text_color(theme.muted_foreground).child(if links.len() == 1 { "PR" } else { "PRs" }))
                 .children(rows)
+                .child(refresh)
                 .into_any_element(),
         )
+    }
+
+    /// Checks this ticket's PRs now; spins while any of them is being fetched.
+    fn render_refresh_prs_button(&self, ticket_id: &str, links: &[String], cx: &mut Context<Self>) -> AnyElement {
+        let ticket_id = ticket_id.to_string();
+        Button::new("refresh-ticket-prs")
+            .label("Refresh")
+            .ghost()
+            .xsmall()
+            .loading(self.prs.cache.fetching(links))
+            .tooltip("Check this ticket's pull requests now")
+            .on_click(cx.listener(move |this, _, _, cx| this.refresh_ticket_prs(&ticket_id, cx)))
+            .into_any_element()
     }
 
     /// Lines for the Finish & clean up confirmation about PRs that are still open.

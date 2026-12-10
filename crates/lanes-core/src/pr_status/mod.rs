@@ -238,16 +238,18 @@ impl PrCache {
         claimed
     }
 
-    /// Makes every status due for a refetch now, keeping it on show until the new one arrives.
-    pub fn expire_all(&mut self) {
-        for entry in self.entries.values_mut() {
-            entry.fetched_at = 0;
+    /// Makes these PRs' statuses due for a refetch now, keeping them on show until the new ones arrive.
+    pub fn expire(&mut self, urls: &[String]) {
+        for url in urls {
+            if let Some(entry) = self.entries.get_mut(url) {
+                entry.fetched_at = 0;
+            }
         }
     }
 
-    /// Whether any status is being fetched.
-    pub fn fetching(&self) -> bool {
-        !self.in_flight.is_empty()
+    /// Whether any of these PRs' statuses is being fetched.
+    pub fn fetching(&self, urls: &[String]) -> bool {
+        urls.iter().any(|url| self.in_flight.contains(url))
     }
 
     pub fn finish(&mut self, url: String, result: Result<PrStatus, String>, now: u64) {
@@ -351,17 +353,17 @@ mod tests {
     }
 
     #[test]
-    fn expiring_refetches_everything_now_but_keeps_statuses_on_show() {
+    fn expiring_refetches_those_prs_now_but_keeps_their_statuses_on_show() {
         let mut cache = PrCache::default();
         let urls = || vec!["a".to_string(), "b".to_string()];
         cache.claim_stale(urls(), 1000);
-        assert!(cache.fetching());
+        assert!(cache.fetching(&urls()) && !cache.fetching(&["c".to_string()]));
         cache.finish("a".into(), Ok(PrStatus { url: "a".into(), ..pr(1, PrState::Open, Checks::None) }), 1000);
         cache.finish("b".into(), Ok(PrStatus { url: "b".into(), ..pr(2, PrState::Merged, Checks::None) }), 1000);
-        assert!(!cache.fetching());
+        assert!(!cache.fetching(&urls()));
         assert!(cache.claim_stale(urls(), 1001).is_empty());
-        cache.expire_all();
+        cache.expire(&["b".to_string()]);
         assert_eq!(cache.statuses(&urls()).len(), 2);
-        assert_eq!(cache.claim_stale(urls(), 1001), ["a", "b"]);
+        assert_eq!(cache.claim_stale(urls(), 1001), ["b"]);
     }
 }

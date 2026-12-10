@@ -11,6 +11,7 @@ Lanes is a kanban board where every ticket gets its own interactive coding agent
 - **Holding lanes** (Backlog, Done) have no `cwd` and never run sessions.
 - **Rows** (optional) stack separate sets of columns, e.g. a product pipeline above an R&D lane. Drag tickets between them freely.
 - **Column widths** follow their cards: empty columns are slim, and a column with more cards than fit its height goes double width with cards two across (read left to right, top to bottom).
+- **Pull** appears on a column whose `source` says where its work comes from (a Jira filter, open PRs). Click it and the board assistant adds a linked ticket for each item, skipping ones already on the board or archived. It never pulls by itself.
 - **Tickets** are cards. Create them with **New ticket** (title, description, an optional id and working folder), from the CLI, or by asking the board assistant to import them from your tracker.
 - **Moving a ticket:** drag its card onto a column, or onto another card to place it before that one. The ‹ › arrows on a card step it one column.
 
@@ -33,7 +34,7 @@ Cards show each session's state: working, needs input, your turn, or exited. The
 - **Each session is told how to write its outputs.** Later stages get them in their brief.
 - **Statuses.** An artifact can have one-word statuses (PASSED / FAILED, OKAY / NOT OKAY) that its stage picks from. They show under **Status** on each card, coloured good or bad.
 - **Missing outputs.** Lanes warns before you move a ticket on without its required outputs. A trailing `?` in `consumes` / `produces` marks an artifact as optional.
-- **The Artifacts tab** shows a ticket's inputs and outputs: who wrote each and when, markdown rendering, inline editing of text artifacts, and pull request state (CI, reviews, unresolved comments) for PR links, via `gh`.
+- **The Artifacts tab** shows a ticket's inputs and outputs: who wrote each and when, markdown rendering, inline editing of text artifacts, and pull request state (CI, reviews, unresolved comments) for PR links, via `gh`. The ticket panel lists its PR links with their state under the header, with a **Refresh** button that checks them now; otherwise open PRs are rechecked every minute and merged or closed ones every 10 minutes.
 
 ## Sessions
 
@@ -83,7 +84,6 @@ Its config edits still ask for your approval, and an invalid `board.toml` is rej
 - **Details & options** holds less-used settings: agent, lean, folders, actions and spend.
 - **Top bar:**
   - **Search:** find any ticket by id, title, description or work item key, and press Enter or click to open it. Tick **Include archived tickets** to search the archive too; an archived match opens highlighted in the Archive view.
-  - **Refresh PRs:** checks every ticket's pull requests now. Without it, open PRs are rechecked every minute and merged or closed ones every 10 minutes. Hidden when `pr_provider = "none"`.
   - **Sessions:** every session Lanes created, with Stop, Forget and Forget all unlinked.
   - **Archive:** restore or delete finished tickets.
   - **Reload config**, **Edit board.toml**, the theme toggle and **Quit**.

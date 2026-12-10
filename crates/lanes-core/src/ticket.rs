@@ -210,6 +210,15 @@ impl TicketStore {
         list_in(&self.home.archive_dir())
     }
 
+    /// The ticket already linked to this work item, on the board or in the archive (then `true`).
+    pub fn find_linked(&self, url: &str) -> Result<Option<(Ticket, bool)>> {
+        let linked = |ticket: &Ticket| ticket.link.as_ref().is_some_and(|link| crate::link::same_work_item(&link.url, url));
+        if let Some(ticket) = self.scan()?.tickets.into_iter().find(linked) {
+            return Ok(Some((ticket, false)));
+        }
+        Ok(scan_in(&self.home.archive_dir())?.tickets.into_iter().find(linked).map(|ticket| (ticket, true)))
+    }
+
     /// Moves the ticket folder (artifacts, session map, timeline) out of the board into tickets/_archive.
     pub fn archive(&self, id: &str) -> Result<()> {
         let target = self.home.archived_ticket_dir(id);

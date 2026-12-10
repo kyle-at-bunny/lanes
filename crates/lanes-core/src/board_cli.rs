@@ -40,6 +40,9 @@ pub enum TicketAction {
         /// The column to create it in (its id; default: the first column).
         #[arg(long)]
         column: Option<String>,
+        /// With --link: do nothing when a ticket on the board or in the archive already links to that work item.
+        #[arg(long)]
+        skip_if_linked: bool,
         #[command(flatten)]
         settings: SettingsArgs,
     },
@@ -165,12 +168,8 @@ pub fn ticket(home: &LanesHome, action: &TicketAction) -> Result<()> {
     let output = match action {
         TicketAction::List { column, json } => list_tickets(&board, column.as_deref(), *json)?,
         TicketAction::Show { id } => show_ticket(&board, &board.tickets.load(id)?),
-        TicketAction::Create { title, id, description, column, settings } => {
-            let column = column.clone().unwrap_or_else(|| board.config.first_column().id.clone());
-            require_column(&board.config, &column)?;
-            let changes = TicketChanges::parse(&board.config, settings)?;
-            let ticket = board.tickets.create_with(id.as_deref(), title, description, &column, |ticket| changes.apply(&board.config, ticket))?;
-            format!("created {} in {}", ticket.id, board.column_title(&column))
+        TicketAction::Create { title, id, description, column, skip_if_linked, settings } => {
+            create_ticket(&board, title, id.as_deref(), description, column.as_deref(), *skip_if_linked, settings)?
         }
         TicketAction::Move { id, column, force, before } => move_ticket(&board, id, column, *force, before.as_deref())?,
         TicketAction::Edit { id, title, description, settings } => edit_ticket(&board, id, title.as_deref(), description.as_deref(), settings)?,
@@ -399,6 +398,26 @@ fn edit_ticket(board: &Board, id: &str, title: Option<&str>, description: Option
     Ok(format!("updated {id}{note}"))
 }
 
+fn create_ticket(board: &Board, title: &str, id: Option<&str>, description: &str, column: Option<&str>, skip_if_linked: bool, settings: &SettingsArgs) -> Result<String> {
+    let column = column.map_or_else(|| board.config.first_column().id.clone(), str::to_string);
+    require_column(&board.config, &column)?;
+    let changes = TicketChanges::parse(&board.config, settings)?;
+    if skip_if_linked && let Some(existing) = already_linked(board, settings.link.as_deref())? {
+        return Ok(existing);
+    }
+    let ticket = board.tickets.create_with(id, title, description, &column, |ticket| changes.apply(&board.config, ticket))?;
+    Ok(format!("created {} in {}", ticket.id, board.column_title(&column)))
+}
+
+/// Why a ticket for this link isn't created: one already links to it.
+fn already_linked(board: &Board, url: Option<&str>) -> Result<Option<String>> {
+    let Some(url) = url.map(str::trim).filter(|url| !url.is_empty()) else { bail!("--skip-if-linked needs --link") };
+    Ok(board.tickets.find_linked(url)?.map(|(ticket, archived)| {
+        let place = if archived { "the archive".to_string() } else { board.column_title(&ticket.column).to_string() };
+        format!("skipped: {} already links to {url} ({place})", ticket.id)
+    }))
+}
+
 fn require_column(config: &BoardConfig, column: &str) -> Result<()> {
     let known: Vec<&str> = config.columns.iter().map(|c| c.id.as_str()).collect();
     config.column(column).map(|_| ()).with_context(|| format!("unknown column '{column}'; columns are {}", known.join(", ")))
@@ -494,6 +513,26 @@ id = \"backlog\"
 
         assert!(TicketChanges::parse(&board.config, &with_link("PROJ-5", None)).is_err());
         assert_eq!(board.tickets.list().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn skip_if_linked_creates_each_work_item_once_across_board_and_archive() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = LanesHome::new(dir.path());
+        std::fs::write(home.board_file(), "[[columns]]\nid = \"backlog\"\ntitle = \"Backlog\"\n[[columns]]\nid = \"todo\"\ntitle = \"To do\"\n").unwrap();
+        let board = Board::open(home.clone(), PathBuf::from("lanes")).unwrap();
+        let link = |url: &str| SettingsArgs { link: Some(url.into()), ..Default::default() };
+        let create = |url: &str| create_ticket(&board, "Fix it", None, "", Some("todo"), true, &link(url)).unwrap();
+
+        assert_eq!(create("https://github.com/o/app/pull/7"), "created T-001 in To do");
+        assert_eq!(create("https://github.com/O/app/pull/7/"), "skipped: T-001 already links to https://github.com/O/app/pull/7/ (To do)");
+        assert_eq!(create("https://github.com/o/app/pull/8"), "created T-002 in To do");
+        board.tickets.archive("T-002").unwrap();
+        assert!(create("https://github.com/o/app/pull/8").ends_with("(the archive)"));
+        assert_eq!(board.tickets.list().unwrap().len(), 1);
+
+        assert!(create_ticket(&board, "No link", None, "", None, true, &SettingsArgs::default()).is_err(), "--skip-if-linked needs --link");
+        assert!(create_ticket(&board, "Again", None, "", None, false, &link("https://github.com/o/app/pull/7")).unwrap().starts_with("created"));
     }
 
     #[test]

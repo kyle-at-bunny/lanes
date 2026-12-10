@@ -52,6 +52,18 @@ fn is_number(s: &str) -> bool {
     !s.is_empty() && s.chars().all(|c| c.is_ascii_digit())
 }
 
+/// Whether two URLs point at the same work item: case, a trailing slash, the fragment and http vs https don't matter.
+pub fn same_work_item(a: &str, b: &str) -> bool {
+    comparable(a) == comparable(b)
+}
+
+fn comparable(url: &str) -> String {
+    let url = url.trim();
+    let url = url.split('#').next().unwrap_or(url);
+    let url = url.strip_prefix("https://").or_else(|| url.strip_prefix("http://")).unwrap_or(url);
+    url.trim_end_matches('/').to_ascii_lowercase()
+}
+
 fn is_issue_key(candidate: &str) -> bool {
     let Some((project, number)) = candidate.split_once('-') else { return false };
     project.starts_with(|c: char| c.is_ascii_alphabetic()) && project.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') && is_number(number)
@@ -60,6 +72,15 @@ fn is_issue_key(candidate: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_same_work_item_matches_whatever_the_urls_small_differences() {
+        let pr = "https://github.com/Org/app/pull/12";
+        assert!(same_work_item(pr, "https://github.com/org/app/pull/12/"));
+        assert!(same_work_item(pr, " http://github.com/org/app/pull/12#discussion "));
+        assert!(!same_work_item(pr, "https://github.com/org/app/pull/120"));
+        assert!(!same_work_item("https://acme.atlassian.net/browse/PROJ-1", "https://acme.atlassian.net/browse/PROJ-12"));
+    }
 
     #[test]
     fn works_out_keys_from_common_trackers() {
