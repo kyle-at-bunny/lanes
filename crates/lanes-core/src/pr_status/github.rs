@@ -97,11 +97,11 @@ pub fn parse_gh_json(url: &str, json: &Value) -> Result<PrStatus> {
     Ok(PrStatus { url: url.to_string(), number, state, checks, review, unresolved: None })
 }
 
-/// Combines check runs and commit statuses: any failure wins, then anything still running.
+/// Combines the latest run of each check and commit status: any failure wins, then anything still running.
 fn rollup(items: &[Value]) -> Checks {
     let field = |item: &Value, key: &str| item.get(key).and_then(Value::as_str).unwrap_or_default().to_string();
     let mut result = Checks::None;
-    for item in items {
+    for item in latest_runs(items) {
         let (status, conclusion, state) = (field(item, "status"), field(item, "conclusion"), field(item, "state"));
         let check = match (status.as_str(), conclusion.as_str(), state.as_str()) {
             (_, "FAILURE" | "TIMED_OUT" | "CANCELLED" | "ACTION_REQUIRED" | "STARTUP_FAILURE", _) | (_, _, "FAILURE" | "ERROR") => Checks::Failing,
@@ -115,6 +115,34 @@ fn rollup(items: &[Value]) -> Checks {
         };
     }
     result
+}
+
+/// One entry per check, as GitHub's own page shows them: a check re-run on the same commit (e.g. after a run
+/// was cancelled) is listed once per run, and only the newest counts. A run not yet finished is the newest.
+fn latest_runs(items: &[Value]) -> Vec<&Value> {
+    let mut latest: Vec<&Value> = Vec::new();
+    for item in items {
+        match latest.iter_mut().find(|kept| check_key(kept) == check_key(item)) {
+            Some(kept) if recency(item) > recency(kept) => *kept = item,
+            Some(_) => {}
+            None => latest.push(item),
+        }
+    }
+    latest
+}
+
+fn text<'a>(item: &'a Value, key: &str) -> &'a str {
+    item.get(key).and_then(Value::as_str).unwrap_or_default()
+}
+
+fn check_key(item: &Value) -> (&str, &str, &str) {
+    let name = if text(item, "name").is_empty() { text(item, "context") } else { text(item, "name") };
+    (text(item, "__typename"), text(item, "workflowName"), name)
+}
+
+fn recency(item: &Value) -> (bool, &str) {
+    let unfinished = !matches!(text(item, "status"), "COMPLETED" | "");
+    (unfinished, text(item, "startedAt"))
 }
 
 fn gh() -> Command {
@@ -151,6 +179,20 @@ mod tests {
         let passing = parse(json!({"number": 10, "state": "OPEN", "statusCheckRollup": [run("COMPLETED", "SKIPPED"), {"state": "SUCCESS"}]}));
         assert_eq!((passing.checks, passing.label().as_str()), (Checks::Passing, "open · checks passing"));
         assert!(parse_gh_json("u", &json!({"state": "OPEN"})).is_err());
+    }
+
+    #[test]
+    fn only_the_latest_run_of_each_check_counts() {
+        let run = |name: &str, status: &str, conclusion: &str, started: &str| json!({"__typename": "CheckRun", "workflowName": name, "name": name, "status": status, "conclusion": conclusion, "startedAt": started});
+        let checks = |runs: Vec<Value>| parse_gh_json("u", &json!({"number": 1, "state": "OPEN", "statusCheckRollup": runs})).unwrap().checks;
+        let cancelled = run("Repo rules", "COMPLETED", "CANCELLED", "2026-12-10T09:38:10Z");
+        let passed = run("Repo rules", "COMPLETED", "SUCCESS", "2026-12-10T09:44:33Z");
+        let other_running = run("tests", "IN_PROGRESS", "", "2026-12-10T09:44:40Z");
+        assert_eq!(checks(vec![cancelled.clone(), passed.clone(), other_running.clone()]), Checks::Pending);
+        assert_eq!(checks(vec![passed.clone(), cancelled.clone()]), Checks::Passing);
+        assert_eq!(checks(vec![passed.clone(), run("Repo rules", "COMPLETED", "FAILURE", "2026-12-10T09:50:00Z")]), Checks::Failing);
+        assert_eq!(checks(vec![cancelled, run("Repo rules", "QUEUED", "", "")]), Checks::Pending, "a queued re-run replaces the cancelled one");
+        assert_eq!(checks(vec![passed, run("lint", "COMPLETED", "CANCELLED", "2026-12-10T09:30:00Z")]), Checks::Failing, "a different check isn't hidden");
     }
 
     #[test]
