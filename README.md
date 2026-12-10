@@ -8,7 +8,6 @@
 <p align="center">
   <a href="https://github.com/kyle-at-bunny/lanes/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/kyle-at-bunny/lanes/actions/workflows/ci.yml/badge.svg"></a>
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue.svg"></a>
-  <img alt="Platform: Windows" src="https://img.shields.io/badge/platform-Windows-0078D6.svg">
   <img alt="Built with Rust and GPUI" src="https://img.shields.io/badge/built%20with-Rust%20%2B%20GPUI-orange.svg">
 </p>
 
