@@ -78,7 +78,8 @@ Lanes is a task manager first: by default you decide when a ticket moves, and co
 
 ### Requirements
 
-- **Windows 10 or 11.** Lanes is developed and tested on Windows. macOS and Linux are untested; see [Platform support](#platform-support).
+So far Lanes is only proven on Windows 10 and 11. It builds for macOS and Linux, but nobody has tested them yet; see [Platform support](#platform-support).
+
 - **[Claude Code](https://docs.claude.com/en/docs/claude-code)**, installed and logged in. Run `claude`, then `/login`, once in a normal terminal. [OpenCode](https://opencode.ai) works too (`agent = "opencode"`, or per ticket with `agents = ["opencode"]`), with fewer live details; see [Agents](docs/configuration.md#agents).
 - **Optional:** the [GitHub CLI](https://cli.github.com) (`gh`), logged in, for pull request state, CI, reviews and unresolved comments on PR links. Set `pr_provider = "none"` to turn PR checks off.
 - **Building from source** additionally needs:
