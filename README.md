@@ -276,7 +276,7 @@ Lanes never deletes Claude Code's own data. Claude Code keeps every conversation
 | Platform | Status |
 | --- | --- |
 | Windows 10/11 | Developed and tested daily |
-| macOS, Linux | Builds (checked in CI) but untested. Everything OS-specific sits behind a platform interface (`lanes-core/src/platform`, `lanes-app/src/platform`) with best-effort macOS and Linux implementations. There is no tray on Linux, so closing the window quits. Contributions welcome. |
+| macOS, Linux | Builds (checked in CI) but untested. Everything OS-specific sits behind a platform interface (`lanes-core/src/platform`, `lanes-app/src/platform`) with best-effort macOS and Linux implementations. There is no tray on Linux, so closing the window quits. [Help wanted](CONTRIBUTING.md#macos-and-linux). |
 
 ## FAQ
 
@@ -297,7 +297,7 @@ In `~/.lanes` (board, prompts, tickets, artifacts, Lanes state) and in Claude Co
 
 ## Contributing
 
-Issues and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for build, test and style notes.
+Issues and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for build, test and style notes. Help is especially wanted with [macOS and Linux support and adapters for other agent CLIs](CONTRIBUTING.md#help-wanted), such as Codex or Gemini CLI.
 
 ## Acknowledgements
 

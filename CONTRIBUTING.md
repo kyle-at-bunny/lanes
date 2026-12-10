@@ -34,6 +34,31 @@ Run against a throwaway board so you don't touch your real one:
 - **Before opening a PR,** run `cargo fmt`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace`. CI runs all three.
 - **For UI changes,** include a screenshot in the PR description.
 
+## Help wanted
+
+Two areas where help would make the biggest difference, because the author can't test them day to day:
+
+### macOS and Linux
+
+Lanes is developed and used on Windows. macOS and Linux build in CI, but nobody has run them in earnest. Everything OS-specific sits behind two platform modules, each with a Windows implementation and a best-effort `unix.rs`:
+
+- `crates/lanes-core/src/platform`: processes, opening files and folders, external terminals, path rules.
+- `crates/lanes-app/src/platform`: console handling, hiding the window to the tray, the terminal font, clipboard keys, and drops. On Windows, files and text (such as an image's URL from a browser) can be dropped on a terminal; elsewhere only GPUI's file drops work.
+
+Useful contributions, smallest first:
+- **Try it and report back:** run a ticket through a couple of stages, use the embedded terminal, the tray and the board assistant, and open an issue saying what worked and what didn't, with your OS and desktop environment.
+- **Fix what's broken** behind the platform modules, without adding `cfg` checks elsewhere (see [AGENTS.md](AGENTS.md#platform-notes)).
+- **Fill the gaps:** a tray on Linux (closing the window quits there today), text drops outside Windows, and external terminals for your platform.
+
+### Other agent CLIs
+
+Every session is a real, interactive agent CLI behind the `AgentCli` trait. Claude Code and OpenCode are supported today. [docs/agents.md](docs/agents.md) explains what an adapter needs and what's optional, and walks through Codex as an unimplemented example. Adapters for Codex CLI, Gemini CLI, Aider or others are welcome. Before opening a PR for one, test it end to end on a real board:
+- starting a session, resuming it after the ticket comes back, and typing drafts into its input box;
+- whatever live status, usage and transcripts it can provide, and that Lanes falls back sensibly for the rest;
+- `lanes config check` warning about settings the agent ignores.
+
+Mark what the agent can't do in its `Capabilities` rather than faking it, and say in the PR which OS and agent version you tested with.
+
 ## Reporting bugs
 
 Please include:
