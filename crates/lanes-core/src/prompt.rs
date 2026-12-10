@@ -25,6 +25,7 @@ pub struct PromptBuilder<'a> {
 impl PromptBuilder<'_> {
     pub fn system_prompt(&self) -> Result<String> {
         let mut prompt = self.render_column_prompt()?;
+        prompt.push_str(&self.local_only_rule());
         prompt.push_str("\n\n");
         prompt.push_str(&self.outputs_section()?);
         Ok(prompt)
@@ -60,11 +61,28 @@ impl PromptBuilder<'_> {
 
     fn system_prompt_with_brief_intro(&self, intro: &str) -> Result<String> {
         let mut prompt = self.render_column_prompt()?;
+        prompt.push_str(&self.local_only_rule());
         let _ = write!(prompt, "\n\n## Ticket brief\n{intro}\n\n");
         prompt.push_str(&self.kickoff()?);
         prompt.push_str("\n\n");
         prompt.push_str(&self.outputs_section()?);
         Ok(prompt)
+    }
+
+    /// Lanes is a private, local tool, so nothing about it may reach code or anything other people see.
+    fn local_only_rule(&self) -> String {
+        let instead = match &self.ticket.link {
+            Some(link) => format!(" Where an id is wanted, use the work item key {} instead.", link.key),
+            None => String::new(),
+        };
+        format!(
+            "\n\n## Keep Lanes out of the work\n\
+             Lanes, the kanban board running this session, is a private tool on the user's machine; nothing about it means anything to anyone else. \
+             Never let any of it into code, comments, branch names, commit messages, PR titles or descriptions, review replies, issue trackers, \
+             chat messages or anything else that leaves this machine: not the ticket id `{}`, nor column or stage names, artifact names or contents \
+             as such, board paths, `lanes` commands, or that the work came from Lanes at all. Write those things as if this session were an ordinary one.{instead}",
+            self.ticket.id
+        )
     }
 
     /// The ticket brief: title, tracker link, description and inputs from earlier stages.
@@ -311,6 +329,20 @@ consumes = ["plan", "spec", "branch", "notes?", "mockup?"]
         assert!(prompt.contains("Details here"));
         assert!(prompt.contains("Step one"));
         assert!(!builder.system_prompt().unwrap().contains("Details here"));
+    }
+
+    #[test]
+    fn every_system_prompt_keeps_lanes_out_of_the_work() {
+        let (_dir, home, config, ticket) = fixture();
+        let builder = PromptBuilder { home: &home, config: &config, ticket: &ticket, column: config.column("dev").unwrap(), lanes_exe: Path::new("lanes") };
+        for prompt in [builder.system_prompt().unwrap(), builder.system_prompt_with_brief().unwrap(), builder.system_prompt_with_brief_for_message().unwrap()] {
+            assert!(prompt.contains("## Keep Lanes out of the work"), "{prompt}");
+            assert!(prompt.contains("not the ticket id `T-9`"), "{prompt}");
+            assert!(!prompt.contains("work item key"), "no key to suggest without a link");
+        }
+        let linked = Ticket { link: Some(crate::link::TicketLink { key: "CORE-12".into(), url: "https://example.com/CORE-12".into() }), ..ticket.clone() };
+        let prompt = PromptBuilder { ticket: &linked, ..builder }.system_prompt().unwrap();
+        assert!(prompt.contains("use the work item key CORE-12 instead"), "{prompt}");
     }
 
     #[test]

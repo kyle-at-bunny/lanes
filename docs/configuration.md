@@ -148,7 +148,7 @@ permission_mode = "plan"
 | `id` | Unique identifier, used in ticket files and the CLI. Changing it orphans tickets in that column. |
 | `title` | Display name (defaults to `id`). |
 | `cwd` | Folder the stage's sessions run in. `~` is expanded and templates work, e.g. `"~/worktrees/{{ ticket.id \| lower }}"`. Omit for holding lanes. Tickets can override it; see [Working folders](#working-folders). |
-| `prompt` | Prompt template, relative to the board folder. Appended to the agent's system prompt when the session is created (OpenCode: sent as its first message). |
+| `prompt` | Prompt template, relative to the board folder. Appended to the agent's system prompt when the session is created (OpenCode: sent as its first message). Lanes always adds a rule after it telling the agent to keep everything about Lanes (ticket ids, stage and artifact names, board paths, `lanes` commands) out of code, commits, PRs, comments and anything else that leaves the machine, suggesting the linked work item key where an id is wanted. |
 | `consumes` / `produces` | Artifact names; see [Artifacts](#artifacts). |
 | `model`, `effort` | Override the defaults for this stage. |
 | `permission_mode` | Permission mode for this stage, e.g. `"plan"` or `"acceptEdits"` (Claude Code only). |

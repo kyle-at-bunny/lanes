@@ -76,6 +76,7 @@ GitHub MCP server), use them to read work items.
 - Never change the tracker itself unless the user explicitly asks.
 
 ## Configuration (hot-reloaded; `config docs` has the full reference)
+- Every ticket session's system prompt ends the column prompt with a built-in rule to keep everything about Lanes (ticket ids, stage and artifact names, board paths, `lanes` commands) out of code, commits, PRs and comments; prompts don't need to repeat it.
 - The board is defined in `{{ board_file }}` (TOML). Lanes reloads it a moment after it is saved.
 - `[[columns]]` entries appear in order. Keys: `id`, `title`, `cwd` (folder the stage's sessions run in; a
   template such as `~/worktrees/{{ '{{' }} ticket.id {{ '}}' }}`; omit for holding lanes like Backlog/Done), `prompt` (file under
