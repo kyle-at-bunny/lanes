@@ -204,6 +204,9 @@ pub struct ArtifactDef {
     /// One-word statuses the producing stage picks from, e.g. ["PASSED", "FAILED"]; shown in the ticket's Status summary.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub statuses: Vec<String>,
+    /// What the artifact's row in the Status summary is called; defaults to the title of the first column that produces it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
     /// Statuses shown green, e.g. ["PASSED"]; each must be one of `statuses`. Unclassified words fall back to Lanes' built-in list.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub good: Vec<String>,

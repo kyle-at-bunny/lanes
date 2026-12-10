@@ -59,6 +59,7 @@ description = "One line per repository, exactly in this format: `<absolute repo 
 statuses = ["MERGED", "OPEN", "COMMENTS", "NO PR"]   # optional: one-word statuses the producing stage picks from
 good = ["MERGED"]                                    # optional: shown green
 bad = ["COMMENTS"]                                   # optional: shown red
+label = "Dev"                                        # optional: the Status row's name (default: the producing column's title)
 
 [artifacts.mockup]
 type = "html"
@@ -72,7 +73,7 @@ The `description` is shown to both sides: the producing stage is told what to wr
 - **HTML artifacts** live at `tickets/<ID>/artifacts/<path>` like file artifacts. The producing session is asked for a single self-contained page (inline CSS and scripts), and later stages are given its path, never its content (`inline` is ignored). Use them for mockups, reports and anything better viewed than read.
 - **Optional inputs:** in `consumes`, a trailing `?` (e.g. `"review_notes?"`) marks the input as optional. Missing optional inputs are simply left out of the prompt.
 - **Missing outputs:** moving a ticket forward when any non-optional `produces` artifact is missing asks for confirmation. It never blocks.
-- **Statuses:** `statuses` lists the one-word outcomes an artifact can have, e.g. `["PASSED", "FAILED"]` for a QA result or `["OKAY", "NOT OKAY"]` for a peer review. The producing stage is told to pick one with `lanes artifact status --ticket <ID> <name> <STATUS>` (any case; anything not in the list is rejected) and to update it if the outcome changes. Statuses are kept in `tickets/<ID>/status.toml`. `good` and `bad` pick which of the words show green and red; each must be one of `statuses`.
+- **Statuses:** `statuses` lists the one-word outcomes an artifact can have, e.g. `["PASSED", "FAILED"]` for a QA result or `["OKAY", "NOT OKAY"]` for a peer review. The producing stage is told to pick one with `lanes artifact status --ticket <ID> <name> <STATUS>` (any case; anything not in the list is rejected) and to update it if the outcome changes. Statuses are kept in `tickets/<ID>/status.toml`. `good` and `bad` pick which of the words show green and red; each must be one of `statuses`. On cards and in the ticket panel each artifact with statuses gets a row named after the first column that produces it (or "column · artifact" when that column has several), unless `label` names it, which helps when several columns produce the same artifact, as in shared sessions.
 
 ### In the app
 

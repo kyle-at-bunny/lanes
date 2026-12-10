@@ -48,6 +48,7 @@ You can't click in Lanes, so when the user asks how to do something there, point
 - **Top bar:**
   - **Search** (a modal that finds tickets by id, title, description or work item key; archived ones only with
     **Include archived tickets** ticked);
+  - **Refresh PRs** (rechecks every ticket's pull requests now, instead of on the 1 minute / 10 minute schedule);
   - **Archive** (restore or delete archived tickets);
   - **Sessions** (every session Lanes created; Stop, Forget, Forget all unlinked);
   - **Assistant** (this session; **Reset** in its panel starts you fresh);
@@ -99,7 +100,7 @@ GitHub MCP server), use them to read work items.
   auto-dev → review → manual-dev resumes the auto-dev conversation. Entering another column of the group, the session
   is sent that column's prompt and stage outputs. Each column keeps its own model, effort and permission mode. The
   group name must not be the id of a column outside the group, and every grouped column needs a `cwd`.
-- `[artifacts.<name>]` has `type = "file"`, `"text"` or `"html"`, a `description`, optional `inline = true` (markdown files only), and optional `statuses = ["PASSED", "FAILED"]`: the one-word outcomes its stage picks from, shown in the Status list on each board card. The producing stage's prompt tells its agent to set one with `artifact status`; sessions started before `statuses` was added don't have that instruction, so tell the user to ask them or set it with the command. Set `good = [...]` and `bad = [...]` (each a subset of `statuses`) to choose which words show green and red; unclassified words fall back to a built-in list (DONE, PASSED, MERGED, OKAY, APPROVED green; FAILED, NOT OKAY, BLOCKED, CHANGES red) and otherwise show blue. HTML artifacts are self-contained pages the user opens in their browser.
+- `[artifacts.<name>]` has `type = "file"`, `"text"` or `"html"`, a `description`, optional `inline = true` (markdown files only), and optional `statuses = ["PASSED", "FAILED"]`: the one-word outcomes its stage picks from, shown in the Status list on each board card. The producing stage's prompt tells its agent to set one with `artifact status`; sessions started before `statuses` was added don't have that instruction, so tell the user to ask them or set it with the command. Set `good = [...]` and `bad = [...]` (each a subset of `statuses`) to choose which words show green and red; unclassified words fall back to a built-in list (DONE, PASSED, MERGED, OKAY, APPROVED green; FAILED, NOT OKAY, BLOCKED, CHANGES red) and otherwise show blue. Each status row is named after the first column that produces the artifact; `label = "Dev"` names it instead (useful when several columns produce the same artifact, e.g. Auto Dev and Dev in a session group). HTML artifacts are self-contained pages the user opens in their browser.
 - `[defaults]` holds board-wide settings:
   - `model`, `effort` and `start` for every column;
   - `terminal` (`"embedded"` or `"external"`, i.e. Windows Terminal tabs on Windows);

@@ -31,7 +31,7 @@ pub enum Tone {
 #[derive(Debug, Clone, PartialEq)]
 pub struct StatusLine {
     pub artifact: String,
-    /// What the row is called: the producing stage when it has only this one status, else "stage · artifact".
+    /// What the row is called: the artifact's `label`, else the producing stage when it has only this one status, else "stage · artifact".
     pub label: String,
     /// The title of the column that produces it, when one does.
     pub stage: Option<String>,
@@ -79,7 +79,7 @@ impl<'a> StatusStore<'a> {
             .map(|(name, def)| {
                 let producer = self.config.columns.iter().enumerate().find(|(_, c)| c.produced().any(|a| a.name == name.as_str()));
                 let stage = producer.map(|(_, c)| c.title().to_string());
-                let label = self.label(name, producer.map(|(_, c)| c));
+                let label = def.label.clone().unwrap_or_else(|| self.label(name, producer.map(|(_, c)| c)));
                 let status = all.remove(name);
                 let tone = status.as_ref().map_or(Tone::Neutral, |s| tone_for(def, &s.word));
                 (producer.map_or(usize::MAX, |(i, _)| i), StatusLine { artifact: name.clone(), label, stage, status, tone })
@@ -188,6 +188,16 @@ produces = ["qa_result"]
         let home = LanesHome::new(dir.path());
         let labels: Vec<String> = StatusStore::new(&home, &config, "T-1").summary("plan").unwrap().into_iter().map(|l| l.label).collect();
         assert_eq!(labels, ["Plan · notes", "Plan · plan", "QA"]);
+    }
+
+    #[test]
+    fn an_artifacts_label_names_its_row_instead_of_the_producing_stage() {
+        let board = BOARD.replace("statuses = [\"DONE\", \"NOT DONE\"]\n", "statuses = [\"DONE\", \"NOT DONE\"]\nlabel = \"Planning\"\n");
+        let (dir, config) = (tempfile::tempdir().unwrap(), BoardConfig::parse(&board).unwrap());
+        let home = LanesHome::new(dir.path());
+        let summary = StatusStore::new(&home, &config, "T-1").summary("plan").unwrap();
+        let rows: Vec<_> = summary.iter().map(|l| (l.label.as_str(), l.stage.as_deref())).collect();
+        assert_eq!(rows, [("Planning", Some("Plan")), ("QA", Some("QA"))]);
     }
 
     #[test]
