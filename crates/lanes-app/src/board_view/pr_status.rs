@@ -79,6 +79,28 @@ impl LanesApp {
         .detach();
     }
 
+    /// Refetches every PR status now instead of waiting for its next scheduled check.
+    fn refresh_pr_statuses_now(&mut self, cx: &mut Context<Self>) {
+        self.prs.cache.expire_all();
+        self.refresh_pr_statuses(cx);
+        cx.notify();
+    }
+
+    /// The header's "Refresh PRs" button, spinning while statuses are fetched; none when PR checks are off.
+    pub(super) fn render_refresh_prs_button(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
+        if self.board.config.defaults.pr_provider == PrProviderKind::None {
+            return None;
+        }
+        let button = Button::new("refresh-prs")
+            .label("Refresh PRs")
+            .ghost()
+            .small()
+            .loading(self.prs.cache.fetching())
+            .tooltip("Check every ticket's pull requests now")
+            .on_click(cx.listener(|this, _, _, cx| this.refresh_pr_statuses_now(cx)));
+        Some(button)
+    }
+
     /// The card's PR row: chips like "2 PRs · 1 failing", "changes requested", "3 unresolved" that wrap on a narrow card.
     pub(super) fn pr_badge(&self, ticket_id: &str, cx: &App) -> Option<AnyElement> {
         let summary = pr_status::summarize(&self.prs.statuses(ticket_id))?;

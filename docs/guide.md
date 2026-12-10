@@ -83,6 +83,7 @@ Its config edits still ask for your approval, and an invalid `board.toml` is rej
 - **Details & options** holds less-used settings: agent, lean, folders, actions and spend.
 - **Top bar:**
   - **Search:** find any ticket by id, title, description or work item key, and press Enter or click to open it. Tick **Include archived tickets** to search the archive too; an archived match opens highlighted in the Archive view.
+  - **Refresh PRs:** checks every ticket's pull requests now. Without it, open PRs are rechecked every minute and merged or closed ones every 10 minutes. Hidden when `pr_provider = "none"`.
   - **Sessions:** every session Lanes created, with Stop, Forget and Forget all unlinked.
   - **Archive:** restore or delete finished tickets.
   - **Reload config**, **Edit board.toml**, the theme toggle and **Quit**.

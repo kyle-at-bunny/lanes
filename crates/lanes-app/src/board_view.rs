@@ -743,6 +743,7 @@ impl LanesApp {
             .when(limits.is_none() && self.board.config.agent_choices().iter().any(|kind| agent::get(*kind).capabilities().usage), |this| {
                 this.child(div().text_xs().text_color(cx.theme().muted_foreground).child("plan usage appears after the first response"))
             })
+            .children(self.render_refresh_prs_button(cx))
             .child({
                 let label = if self.show_sessions { "Back to board" } else { "Sessions" };
                 Button::new("toggle-sessions").label(label).ghost().small().on_click(cx.listener(|this, _, window, cx| this.toggle_sessions(window, cx)))
