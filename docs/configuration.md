@@ -361,7 +361,7 @@ cwd = "~/projects/my-app"
 cleanup = "git worktree remove --force ../wt-{{ ticket.id }}"
 ```
 
-You don't need a `cleanup` command for worktrees a session makes itself. When a Claude session runs `git worktree add` (Bash or PowerShell), Lanes records the worktree on its ticket once `git worktree list` confirms it exists. The worktree appears on the ticket's timeline, and **Finish & clean up** lists it and runs `git worktree remove` for it after the column cleanup commands. Lanes never passes `--force`, so git refuses a worktree with uncommitted or untracked changes, and the failure is reported. The worktree's branch is always kept. A worktree whose folder came from a shell variable is matched by its new branch (`-b`); a worktree created any other way isn't recorded.
+You don't need a `cleanup` command for worktrees a session makes itself. When a Claude session runs `git worktree add` (Bash or PowerShell), Lanes records the worktree on its ticket once `git worktree list` confirms it exists. The worktree appears on the ticket's timeline, and **Finish & clean up** lists it and runs `git worktree remove` for it after the column cleanup commands. Lanes never passes `--force`, so git refuses a worktree with uncommitted or untracked changes, and the failure is reported. Once a worktree is removed, its branch is deleted too if `main` or `master` (local, or on `origin` after a quick fetch) already has all its work, whether it was merged or squash-merged; a branch with unmerged work is kept. A worktree whose folder came from a shell variable is matched by its new branch (`-b`); a worktree created any other way isn't recorded.
 
 ## `[spend]`
 

@@ -21,7 +21,7 @@ Lanes is a kanban board where every ticket gets its own interactive coding agent
 2. **Dev.** Drag the card to Dev and click **Start session** again. This is a *new* session; it sees the plan, not the planning conversation.
 3. **Review.** A fresh session again, with the plan and the branch. It writes `review_notes` and an outcome such as OKAY / NOT OKAY.
 4. **Back to Dev.** If review found problems, drag the card back. **Resume session** brings back the original Dev conversation, and Lanes tells it which inputs changed (the review notes).
-5. **Done.** In the done column, **Finish & clean up** stops the ticket's sessions, runs cleanup commands, removes git worktrees its sessions made, and archives it.
+5. **Done.** In the done column, **Finish & clean up** stops the ticket's sessions, runs cleanup commands, removes git worktrees its sessions made (and their branches, if already merged into main), and archives it.
 
 Cards show each session's state: working, needs input, your turn, or exited. They also show context use and the ticket's statuses. The top bar tracks your plan's 5-hour and weekly limits.
 

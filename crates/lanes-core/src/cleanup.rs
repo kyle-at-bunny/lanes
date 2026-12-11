@@ -62,18 +62,36 @@ pub fn execute(home: &LanesHome, plan: &CleanupPlan) -> Result<CleanupReport> {
     Ok(report)
 }
 
-/// Skips worktrees a column's cleanup command already removed; git refuses ones with uncommitted changes, which are reported.
+/// Skips worktrees a column's cleanup command already removed; git refuses ones with uncommitted changes, which are
+/// reported. A removed worktree's branch goes too once main or master has all of its work.
 fn remove_worktrees(home: &LanesHome, plan: &CleanupPlan, report: &mut CleanupReport) -> Result<()> {
     for worktree in plan.worktrees.iter().filter(|w| w.path.is_dir()) {
-        let label = format!("Remove worktree {}", worktree.path.display());
-        let outcome = match worktrees::remove(worktree) {
-            Ok(output) => ActionOutcome { success: true, output },
-            Err(err) => ActionOutcome { success: false, output: format!("{err:#}") },
-        };
-        timeline::record(home, &plan.ticket_id, EventKind::CleanupRun, format!("{label} ({})", if outcome.success { "ok" } else { "failed" }))?;
-        report.command_results.push((label, outcome));
+        let removed = record(home, plan, report, format!("Remove worktree {}", worktree.path.display()), worktrees::remove(worktree))?;
+        if removed {
+            delete_merged_branch(home, plan, report, worktree)?;
+        }
     }
     Ok(())
+}
+
+fn delete_merged_branch(home: &LanesHome, plan: &CleanupPlan, report: &mut CleanupReport, worktree: &Worktree) -> Result<()> {
+    let branch = worktree.branch.as_deref().unwrap_or_default();
+    match worktrees::delete_branch_if_merged(worktree) {
+        Ok(None) => Ok(()),
+        result => record(home, plan, report, format!("Delete merged branch {branch}"), result.map(|_| String::new())).map(drop),
+    }
+}
+
+/// Adds a step's outcome to the report and the ticket's timeline, returning whether it succeeded.
+fn record(home: &LanesHome, plan: &CleanupPlan, report: &mut CleanupReport, label: String, result: Result<String>) -> Result<bool> {
+    let outcome = match result {
+        Ok(output) => ActionOutcome { success: true, output },
+        Err(err) => ActionOutcome { success: false, output: format!("{err:#}") },
+    };
+    timeline::record(home, &plan.ticket_id, EventKind::CleanupRun, format!("{label} ({})", if outcome.success { "ok" } else { "failed" }))?;
+    let success = outcome.success;
+    report.command_results.push((label, outcome));
+    Ok(success)
 }
 
 /// One cleanup command per column the ticket had a session in, run in that session's folder; columns sharing a
@@ -163,6 +181,7 @@ id = "done"
         assert!(!dir.path().join("clean").exists());
         assert!(dir.path().join("dirty").join("wip.txt").exists(), "uncommitted work is never removed");
         assert_eq!(report.failures().count(), 1);
-        git(&["rev-parse", "--verify", "-q", "refs/heads/clean"]);
+        assert!(report.command_results.iter().any(|(label, o)| label == "Delete merged branch clean" && o.success), "nothing on clean is unmerged");
+        git(&["rev-parse", "--verify", "-q", "refs/heads/dirty"]);
     }
 }

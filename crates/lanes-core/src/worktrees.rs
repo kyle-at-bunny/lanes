@@ -71,6 +71,58 @@ pub fn remove(worktree: &Worktree) -> Result<String> {
     Ok(text)
 }
 
+/// The branches a finished branch's work may have landed on, local and on `origin`.
+const MAIN_BRANCHES: [&str; 4] = ["refs/heads/main", "refs/heads/master", "refs/remotes/origin/main", "refs/remotes/origin/master"];
+
+/// Deletes the worktree's branch when main or master already has all of its work, merged or squash-merged.
+/// Returns the branch it deleted, or None when there is no branch or some of its work isn't merged.
+pub fn delete_branch_if_merged(worktree: &Worktree) -> Result<Option<String>> {
+    let Some(branch) = worktree.branch.as_deref() else { return Ok(None) };
+    let repo = worktree.repo.as_path();
+    fetch_main_branches(repo);
+    let bases: Vec<&str> = MAIN_BRANCHES.into_iter().filter(|base| git(repo, &["rev-parse", "--verify", "-q", base]).is_some()).collect();
+    if !bases.iter().any(|base| contains_work_of(repo, base, branch)) {
+        return Ok(None);
+    }
+    let output = platform::current().quiet_command("git").arg("-C").arg(repo).args(["branch", "-D", branch]).output().context("running git")?;
+    anyhow::ensure!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr).trim());
+    Ok(Some(branch.to_string()))
+}
+
+/// Best effort, so a merge made on the server is seen; never prompts for credentials.
+fn fetch_main_branches(repo: &Path) {
+    let names: Vec<&str> = MAIN_BRANCHES
+        .iter()
+        .filter_map(|r| r.strip_prefix("refs/remotes/origin/"))
+        .filter(|name| git(repo, &["rev-parse", "--verify", "-q", &format!("refs/remotes/origin/{name}")]).is_some())
+        .collect();
+    if !names.is_empty() {
+        let _ = platform::current().quiet_command("git").arg("-C").arg(repo).env("GIT_TERMINAL_PROMPT", "0").args(["fetch", "--quiet", "origin"]).args(&names).output();
+    }
+}
+
+fn contains_work_of(repo: &Path, base: &str, branch: &str) -> bool {
+    is_ancestor(repo, branch, base) || squash_merged(repo, base, branch)
+}
+
+fn is_ancestor(repo: &Path, commit: &str, of: &str) -> bool {
+    platform::current().quiet_command("git").arg("-C").arg(repo).args(["merge-base", "--is-ancestor", commit, of]).status().is_ok_and(|s| s.success())
+}
+
+/// Squashes the branch onto its merge base and asks `git cherry` whether base already has an equivalent change.
+fn squash_merged(repo: &Path, base: &str, branch: &str) -> bool {
+    let Some(merge_base) = git(repo, &["merge-base", base, branch]) else { return false };
+    let Some(tree) = git(repo, &["rev-parse", &format!("{branch}^{{tree}}")]) else { return false };
+    let identity = ["-c", "user.name=lanes", "-c", "user.email=lanes@localhost"];
+    let Some(squashed) = git(repo, &[&identity[..], &["commit-tree", &tree, "-p", &merge_base, "-m", "squash"]].concat()) else { return false };
+    git(repo, &["cherry", base, &squashed]).is_some_and(|out| out.starts_with('-'))
+}
+
+fn git(repo: &Path, args: &[&str]) -> Option<String> {
+    let output = platform::current().quiet_command("git").arg("-C").arg(repo).args(args).output().ok()?;
+    output.status.success().then(|| String::from_utf8_lossy(&output.stdout).trim().to_string())
+}
+
 fn file(home: &LanesHome, ticket_id: &str) -> PathBuf {
     home.ticket_dir(ticket_id).join("worktrees.jsonl")
 }
@@ -229,6 +281,41 @@ fn tokenize(command: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn run_git(repo: &Path, args: &[&str]) {
+        let output = std::process::Command::new("git").arg("-C").arg(repo).args(["-c", "user.name=t", "-c", "user.email=t@t"]).args(args).output().unwrap();
+        assert!(output.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&output.stderr));
+    }
+
+    fn commit_file(repo: &Path, name: &str) {
+        std::fs::write(repo.join(name), name).unwrap();
+        run_git(repo, &["add", name]);
+        run_git(repo, &["commit", "-q", "-m", name]);
+    }
+
+    #[test]
+    fn deletes_a_branch_only_once_main_has_all_its_work() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = dir.path().to_path_buf();
+        run_git(&repo, &["init", "-q", "-b", "main"]);
+        run_git(&repo, &["commit", "-q", "--allow-empty", "-m", "init"]);
+        for branch in ["merged", "squashed", "unmerged"] {
+            run_git(&repo, &["checkout", "-q", "-b", branch, "main"]);
+            commit_file(&repo, &format!("{branch}-1.txt"));
+            commit_file(&repo, &format!("{branch}-2.txt"));
+        }
+        run_git(&repo, &["checkout", "-q", "main"]);
+        run_git(&repo, &["merge", "-q", "--ff-only", "merged"]);
+        run_git(&repo, &["merge", "-q", "--squash", "squashed"]);
+        run_git(&repo, &["commit", "-q", "-m", "squashed"]);
+        let worktree = |branch: &str| Worktree { path: repo.join(branch), repo: repo.clone(), branch: Some(branch.into()), at: 0, by: None };
+
+        assert_eq!(delete_branch_if_merged(&worktree("merged")).unwrap().as_deref(), Some("merged"));
+        assert_eq!(delete_branch_if_merged(&worktree("squashed")).unwrap().as_deref(), Some("squashed"));
+        assert_eq!(delete_branch_if_merged(&worktree("unmerged")).unwrap(), None);
+        let exists = |branch: &str| git(&repo, &["rev-parse", "--verify", "-q", &format!("refs/heads/{branch}")]).is_some();
+        assert!(exists("unmerged") && !exists("merged") && !exists("squashed"));
+    }
 
     fn add(command: &str, cwd: &str) -> Vec<AddCommand> {
         parse_adds(command, Path::new(cwd))

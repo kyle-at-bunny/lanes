@@ -176,7 +176,7 @@ fn describe_plan(plan: &CleanupPlan) -> Vec<AnyElement> {
     lines.push(format!("• stop the ticket's running sessions ({sessions} recorded) and remove {files}"));
     lines.extend(plan.commands.iter().map(|c| format!("• run {}: {}", c.label, c.command)));
     lines.extend(plan.worktrees.iter().map(|w| {
-        let branch = w.branch.as_deref().map(|b| format!(" (branch {b} is kept)")).unwrap_or_default();
+        let branch = w.branch.as_deref().map(|b| format!(" and its branch {b} if main or master already has all its work")).unwrap_or_default();
         format!("• remove the git worktree {}{branch}, unless it has uncommitted changes", w.path.display())
     }));
     lines.push("• move the ticket to the archive (artifacts and timeline are kept; you can restore it)".into());

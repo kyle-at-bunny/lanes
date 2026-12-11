@@ -39,7 +39,7 @@ You can't click in Lanes, so when the user asks how to do something there, point
   - **Edit description**.
   - Action buttons from `[[actions]]` / `[[columns.actions]]`.
   - **Finish & clean up**, in done columns: stops sessions, runs `cleanup` commands, removes the git worktrees its
-    sessions created, and archives the ticket.
+    sessions created (deleting each one's branch when main or master already has all its work), and archives the ticket.
 - **Ticket tabs:** Session (the terminal), Timeline (moves, sessions, artifact writes, auto handoff), Transcript (read
   any stage's conversation without resuming it) and Artifacts (inputs and outputs, inline editing of text artifacts, PR
   state via `gh`). Under the ticket header its PR links show their state, with a **Refresh** button that checks them now
