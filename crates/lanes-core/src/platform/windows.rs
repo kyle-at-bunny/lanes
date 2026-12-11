@@ -37,6 +37,12 @@ impl Platform for Windows {
         Some(command)
     }
 
+    fn shell_path(&self, text: &str) -> PathBuf {
+        let bytes = text.as_bytes();
+        let msys_drive = bytes.len() >= 2 && bytes[0] == b'/' && bytes[1].is_ascii_alphabetic() && bytes.get(2).is_none_or(|c| *c == b'/');
+        if msys_drive { PathBuf::from(format!("{}:/{}", (bytes[1] as char).to_ascii_uppercase(), text.get(3..).unwrap_or_default())) } else { PathBuf::from(text) }
+    }
+
     fn paths_equal(&self, a: &Path, b: &Path) -> bool {
         let normalize = |p: &Path| self.portable(p).trim_end_matches('/').to_ascii_lowercase();
         normalize(a) == normalize(b)
@@ -58,6 +64,15 @@ impl Platform for Windows {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_git_bash_drive_paths() {
+        let p = Windows;
+        assert_eq!(p.shell_path("/c/Users/me"), PathBuf::from("C:/Users/me"));
+        assert_eq!(p.shell_path("/d"), PathBuf::from("D:/"));
+        assert_eq!(p.shell_path("/cd/x"), PathBuf::from("/cd/x"));
+        assert_eq!(p.shell_path("C:\\repo"), PathBuf::from("C:\\repo"));
+    }
 
     #[test]
     fn windows_paths_compare_case_insensitively_and_print_with_forward_slashes() {

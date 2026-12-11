@@ -32,6 +32,10 @@ pub trait Platform: Sync {
     fn portable(&self, path: &Path) -> String;
     /// Whether text looks like an absolute local path (or `~/…`) worth turning into Open buttons.
     fn is_local_path_text(&self, text: &str) -> bool;
+    /// A path as a shell wrote it, e.g. Git Bash's `/c/Users` on Windows.
+    fn shell_path(&self, text: &str) -> PathBuf {
+        PathBuf::from(text)
+    }
 }
 
 #[cfg(windows)]

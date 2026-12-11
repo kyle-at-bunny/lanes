@@ -175,12 +175,18 @@ fn same_path(a: &Path, b: &Path) -> bool {
 /// Finds each `git ... worktree add` in a command line, following `cd` / `Set-Location` / `pushd` between commands.
 fn parse_adds(command: &str, cwd: &Path) -> Vec<AddCommand> {
     let mut folder = cwd.to_path_buf();
+    let mut variables = Vec::new();
     let mut adds = Vec::new();
     for segment in segments(&tokenize(command)) {
+        if let Some(assigned) = assignment(segment) {
+            variables.push(assigned);
+            continue;
+        }
+        let segment: Vec<String> = segment.iter().map(|token| expand(token, &variables)).collect();
         match segment.first().map(|t| t.to_ascii_lowercase()).as_deref() {
             Some("cd" | "set-location" | "pushd" | "sl" | "chdir") => {
                 if let Some(target) = segment.iter().skip(1).find(|t| !t.eq_ignore_ascii_case("/d") && !t.starts_with('-')) {
-                    folder = folder.join(target);
+                    folder = folder.join(platform::current().shell_path(target));
                 }
             }
             Some(program) if is_git(program) => adds.extend(parse_git(&segment[1..], &folder)),
@@ -188,6 +194,40 @@ fn parse_adds(command: &str, cwd: &Path) -> Vec<AddCommand> {
         }
     }
     adds
+}
+
+/// A variable set on its own, `$name = value` in PowerShell or `name=value` in Bash.
+fn assignment(segment: &[String]) -> Option<(String, String)> {
+    let (name, value) = match segment {
+        [name, equals, value] if equals == "=" => (name.strip_prefix('$')?, value.as_str()),
+        [word] => {
+            let (name, value) = word.split_once('=')?;
+            (name.strip_prefix('$').unwrap_or(name), value)
+        }
+        _ => return None,
+    };
+    let identifier = !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+    identifier.then(|| (name.to_string(), value.to_string()))
+}
+
+/// Replaces `$name` and `${name}` with values assigned earlier in the same command.
+fn expand(token: &str, variables: &[(String, String)]) -> String {
+    let mut text = token.to_string();
+    for (name, value) in variables.iter().rev() {
+        text = text.replace(&format!("${{{name}}}"), value);
+        let plain = format!("${name}");
+        let mut from = 0;
+        while let Some(found) = text[from..].find(&plain).map(|i| i + from) {
+            let end = found + plain.len();
+            if text[end..].starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_') {
+                from = end;
+                continue;
+            }
+            text.replace_range(found..end, value);
+            from = found + value.len();
+        }
+    }
+    text
 }
 
 fn is_git(program: &str) -> bool {
@@ -200,7 +240,7 @@ fn parse_git(args: &[String], folder: &Path) -> Option<AddCommand> {
     let mut rest = args.iter();
     loop {
         match rest.next()?.as_str() {
-            "-C" => git_dir = git_dir.join(rest.next()?),
+            "-C" => git_dir = git_dir.join(platform::current().shell_path(rest.next()?)),
             "-c" => {
                 rest.next()?;
             }
@@ -226,7 +266,7 @@ fn parse_add(args: Vec<String>, git_dir: PathBuf) -> AddCommand {
             _ => positional.push(arg),
         }
     }
-    let path = positional.into_iter().next().filter(|p| !p.contains('$') && !p.contains('%')).map(|p| git_dir.join(p));
+    let path = positional.into_iter().next().filter(|p| !p.contains('$') && !p.contains('%')).map(|p| git_dir.join(platform::current().shell_path(&p)));
     AddCommand { git_dir, path, branch }
 }
 
@@ -282,6 +322,22 @@ fn tokenize(command: &str) -> Vec<String> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn follows_git_bash_paths_and_shell_variables() {
+        let bash = add("cd /c/w; git -C app fetch -q origin main && git -C app worktree add ../app-t1 -b t-1 origin/main 2>&1 | tail -2", "C:/elsewhere");
+        let w = platform::current().shell_path("/c/w");
+        assert_eq!(bash, [AddCommand { git_dir: w.join("app"), path: Some(w.join("app").join("../app-t1")), branch: Some("t-1".into()) }]);
+
+        let powershell = add(r"$r='C:\w\app'; git -C $r fetch origin main -q; git -C $r worktree add C:\w\app-t2 -b t-2 origin/main; $w='C:\w\app-t2'", "C:/elsewhere");
+        let repo = Path::new("C:/elsewhere").join(r"C:\w\app");
+        assert_eq!(powershell, [AddCommand { git_dir: repo.clone(), path: Some(repo.join(r"C:\w\app-t2")), branch: Some("t-2".into()) }]);
+
+        let bash_variable = add("repo=/srv/app && git -C \"$repo\" worktree add \"${repo}-t3\" -b t-3", "/home");
+        assert_eq!(bash_variable[0].git_dir, Path::new("/home").join(platform::current().shell_path("/srv/app")));
+        assert_eq!(bash_variable[0].branch.as_deref(), Some("t-3"));
+        assert!(bash_variable[0].path.as_ref().is_some_and(|p| p.ends_with("app-t3")));
+    }
+
     fn run_git(repo: &Path, args: &[&str]) {
         let output = std::process::Command::new("git").arg("-C").arg(repo).args(["-c", "user.name=t", "-c", "user.email=t@t"]).args(args).output().unwrap();
         assert!(output.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&output.stderr));
@@ -331,9 +387,9 @@ mod tests {
     }
 
     #[test]
-    fn ignores_other_git_commands_and_keeps_only_the_branch_for_variable_paths() {
+    fn ignores_other_git_commands_and_keeps_only_the_branch_for_unknown_variables() {
         assert!(add("git worktree list; echo git worktree add x; git log --grep worktree", "C:/w").is_empty());
-        let found = add("$p = 'C:/wt'; git worktree add $p -b feature", "C:/w");
+        let found = add("git worktree add $p -b feature", "C:/w");
         assert_eq!(found, [AddCommand { git_dir: "C:/w".into(), path: None, branch: Some("feature".into()) }]);
     }
 
